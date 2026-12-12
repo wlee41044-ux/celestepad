@@ -1,0 +1,80 @@
+package com.g.celestepad
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.view.KeyEvent
+
+object Prefs {
+    private lateinit var sp: SharedPreferences
+
+    fun init(c: Context) {
+        if (!::sp.isInitialized) sp = c.applicationContext.getSharedPreferences("celestepad", Context.MODE_PRIVATE)
+    }
+
+    val KEY_OPTIONS: List<Pair<String, Int>> = buildList {
+        add("↑" to KeyEvent.KEYCODE_DPAD_UP)
+        add("↓" to KeyEvent.KEYCODE_DPAD_DOWN)
+        add("←" to KeyEvent.KEYCODE_DPAD_LEFT)
+        add("→" to KeyEvent.KEYCODE_DPAD_RIGHT)
+        for (ch in 'A'..'Z') add(ch.toString() to KeyEvent.keyCodeFromString("KEYCODE_$ch"))
+        for (n in 0..9) add(n.toString() to KeyEvent.keyCodeFromString("KEYCODE_$n"))
+        add("Space" to KeyEvent.KEYCODE_SPACE)
+        add("Enter" to KeyEvent.KEYCODE_ENTER)
+        add("Esc" to KeyEvent.KEYCODE_ESCAPE)
+        add("Tab" to KeyEvent.KEYCODE_TAB)
+        add("Shift" to KeyEvent.KEYCODE_SHIFT_LEFT)
+        add("Ctrl" to KeyEvent.KEYCODE_CTRL_LEFT)
+        add("Alt" to KeyEvent.KEYCODE_ALT_LEFT)
+        add("Backspace" to KeyEvent.KEYCODE_DEL)
+        add("패드 A" to KeyEvent.KEYCODE_BUTTON_A)
+        add("패드 B" to KeyEvent.KEYCODE_BUTTON_B)
+        add("패드 X" to KeyEvent.KEYCODE_BUTTON_X)
+        add("패드 Y" to KeyEvent.KEYCODE_BUTTON_Y)
+        add("패드 LB" to KeyEvent.KEYCODE_BUTTON_L1)
+        add("패드 RB" to KeyEvent.KEYCODE_BUTTON_R1)
+        add("패드 LT" to KeyEvent.KEYCODE_BUTTON_L2)
+        add("패드 RT" to KeyEvent.KEYCODE_BUTTON_R2)
+        add("패드 Start" to KeyEvent.KEYCODE_BUTTON_START)
+        add("패드 Back" to KeyEvent.KEYCODE_BUTTON_SELECT)
+    }
+
+    fun keyName(code: Int): String = KEY_OPTIONS.firstOrNull { it.second == code }?.first ?: "#$code"
+
+    // 액션별 실제 키 (v1과 같은 저장 이름이라 이전 설정이 이어진다)
+    fun actionKey(a: String): Int = sp.getInt("k_$a", Actions.KEYBOARD[a] ?: KeyEvent.KEYCODE_UNKNOWN)
+    fun setActionKey(a: String, code: Int) = sp.edit().putInt("k_$a", code).apply()
+
+    fun applyKeyPreset(gamepadMode: Boolean) {
+        val m = if (gamepadMode) Actions.GAMEPAD else Actions.KEYBOARD
+        val e = sp.edit()
+        m.forEach { (a, c) -> e.putInt("k_$a", c) }
+        e.putBoolean("gamepad", gamepadMode)
+        e.apply()
+    }
+
+    var gamepad: Boolean
+        get() = sp.getBoolean("gamepad", false)
+        set(v) { sp.edit().putBoolean("gamepad", v).apply() }
+    var opacity: Int
+        get() = sp.getInt("opacity", 65)
+        set(v) { sp.edit().putInt("opacity", v).apply() }
+    var haptic: Boolean
+        get() = sp.getBoolean("haptic", true)
+        set(v) { sp.edit().putBoolean("haptic", v).apply() }
+    var showKeys: Boolean
+        get() = sp.getBoolean("showKeys", true)
+        set(v) { sp.edit().putBoolean("showKeys", v).apply() }
+    var slide: Boolean
+        get() = sp.getBoolean("slide", true)
+        set(v) { sp.edit().putBoolean("slide", v).apply() }
+    var grid: Boolean
+        get() = sp.getBoolean("grid", true)
+        set(v) { sp.edit().putBoolean("grid", v).apply() }
+
+    fun loadLayout(): MutableList<Element> {
+        val s = sp.getString("layout", null) ?: return Presets.standard()
+        return try { Element.listFromJson(s) } catch (_: Throwable) { Presets.standard() }
+    }
+
+    fun saveLayout(list: List<Element>) = sp.edit().putString("layout", Element.listToJson(list)).apply()
+}

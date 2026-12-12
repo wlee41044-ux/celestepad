@@ -1,0 +1,233 @@
+package com.g.celestepad
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+
+/**
+ * 한 묶음(그룹)의 컨트롤을 담는 오버레이 창.
+ * 같은 묶음 안에서는 손가락을 떼지 않고 다른 버튼으로 미끄러뜨릴 수 있다.
+ */
+@SuppressLint("ViewConstructor")
+class GroupView(
+    ctx: Context,
+    private val svc: OverlayService,
+    elements: List<Element>,
+    private val originX: Float,
+    private val originY: Float,
+    private val w: Int,
+    private val h: Int,
+    private val screenW: Int,
+    private val screenH: Int,
+) : View(ctx) {
+
+    private val density = resources.displayMetrics.density
+    private val allDirCodes: Set<Int> = Actions.DIRS.map { Prefs.actionKey(it) }.toSet()
+
+    inner class Item(val e: Element) {
+        val cx = e.fx * screenW - originX
+        val cy = e.fy * screenH - originY
+        val r = e.size * density / 2f
+
+        // 버튼
+        val codes: List<Int> = Tokens.sorted(e.keys).map { Tokens.code(it) }
+        var toggled = false
+        var active = 0
+
+        // 콤보
+        val stepCodes: List<List<Int>> = e.steps.map { s -> Tokens.sorted(s).map { Tokens.code(it) } }
+        var step = 0
+        var lastUp = 0L
+        val pressedStep = HashMap<Int, Int>()
+
+        // 패드
+        val dirCodes = IntArray(4) { Tokens.code(e.keys.getOrNull(it) ?: Actions.DIRS[it]) }
+        var mask = 0
+        var dpadPointer = -1
+        var ox = 0f; var oy = 0f; var tx = 0f; var ty = 0f
+    }
+
+    private val items = elements.map { Item(it) }
+    private val bind = HashMap<Int, Item?>()
+
+    override fun onMeasure(wm: Int, hm: Int) = setMeasuredDimension(w, h)
+
+    private fun hit(x: Float, y: Float, withDpad: Boolean): Item? {
+        var best: Item? = null; var bestD = Float.MAX_VALUE
+        for (it in items) {
+            if (it.e.type == Element.TYPE_DPAD && !withDpad) continue
+            val d = hypot(x - it.cx, y - it.cy) / it.r
+            val limit = if (it.e.type == Element.TYPE_DPAD) 1.1f else 1.15f
+            if (d < limit && d < bestD) { best = it; bestD = d }
+        }
+        return best
+    }
+
+    // ── 버튼 / 콤보 ─────────────────────────────
+
+    private fun down(owner: Any, it: Item, codes: List<Int>) {
+        if (it.e.overrideDir) Injector.setSuppress(owner, allDirCodes - codes.toSet())
+        for (c in codes) Injector.press(c)
+    }
+
+    private fun up(owner: Any, it: Item, codes: List<Int>) {
+        for (c in codes.asReversed()) Injector.release(c)
+        if (it.e.overrideDir) Injector.setSuppress(owner, null)
+    }
+
+    private fun pressItem(it: Item, pid: Int) {
+        when (it.e.type) {
+            Element.TYPE_BUTTON -> {
+                if (it.e.toggle) {
+                    it.toggled = !it.toggled
+                    if (it.toggled) down(it, it, it.codes) else up(it, it, it.codes)
+                } else down(pid to it, it, it.codes)
+            }
+            Element.TYPE_SEQ -> {
+                if (it.stepCodes.isEmpty()) return
+                if (SystemClock.uptimeMillis() - it.lastUp > it.e.resetMs) it.step = 0
+                val s = it.step.coerceIn(0, it.stepCodes.size - 1)
+                it.pressedStep[pid] = s
+                down(pid to it, it, it.stepCodes[s])
+            }
+        }
+        it.active++
+        svc.buzz()
+    }
+
+    private fun releaseItem(it: Item, pid: Int) {
+        when (it.e.type) {
+            Element.TYPE_BUTTON -> if (!it.e.toggle) up(pid to it, it, it.codes)
+            Element.TYPE_SEQ -> {
+                val s = it.pressedStep.remove(pid) ?: return
+                up(pid to it, it, it.stepCodes[s])
+                it.step = (s + 1) % it.stepCodes.size
+                it.lastUp = SystemClock.uptimeMillis()
+            }
+        }
+        it.active = (it.active - 1).coerceAtLeast(0)
+    }
+
+    // ── 방향패드 ─────────────────────────────
+
+    private fun angDist(a: Double, b: Double): Double { val d = abs(a - b) % 360.0; return if (d > 180) 360 - d else d }
+
+    private fun dirMask(it: Item, dx: Float, dy: Float): Int {
+        if (hypot(dx, dy) < it.r * it.e.deadzone / 100f) return 0
+        val a = (Math.toDegrees(atan2(-dy, dx).toDouble()) + 360.0) % 360.0
+        val R = Render.R; val U = Render.U; val L = Render.L; val D = Render.D
+        if (!it.e.fourWay) {
+            val half = it.e.diag / 2.0
+            if (angDist(a, 45.0) <= half) return R or U
+            if (angDist(a, 135.0) <= half) return U or L
+            if (angDist(a, 225.0) <= half) return L or D
+            if (angDist(a, 315.0) <= half) return D or R
+        }
+        return when {
+            angDist(a, 0.0) <= 45 -> R
+            angDist(a, 90.0) <= 45 -> U
+            angDist(a, 180.0) <= 45 -> L
+            else -> D
+        }
+    }
+
+    private fun setMask(it: Item, m: Int) {
+        if (m == it.mask) return
+        val bits = intArrayOf(Render.U, Render.D, Render.L, Render.R)
+        for (i in 0..3) if (it.mask and bits[i] != 0 && m and bits[i] == 0) Injector.release(it.dirCodes[i])
+        for (i in 0..3) if (it.mask and bits[i] == 0 && m and bits[i] != 0) Injector.press(it.dirCodes[i])
+        if (m != 0) svc.buzz()
+        it.mask = m
+    }
+
+    private fun dpadMove(it: Item, x: Float, y: Float) {
+        it.tx = x; it.ty = y
+        setMask(it, dirMask(it, x - it.ox, y - it.oy))
+    }
+
+    private fun endPointer(pid: Int) {
+        val it = bind.remove(pid) ?: return
+        if (it.e.type == Element.TYPE_DPAD) {
+            if (it.dpadPointer == pid) { it.dpadPointer = -1; setMask(it, 0) }
+        } else releaseItem(it, pid)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                val i = ev.actionIndex
+                val pid = ev.getPointerId(i)
+                val x = ev.getX(i); val y = ev.getY(i)
+                val it = hit(x, y, true)
+                if (it == null) bind[pid] = null
+                else if (it.e.type == Element.TYPE_DPAD) {
+                    if (it.dpadPointer == -1) {
+                        it.dpadPointer = pid; bind[pid] = it
+                        if (it.e.floating) { it.ox = x; it.oy = y } else { it.ox = it.cx; it.oy = it.cy }
+                        dpadMove(it, x, y)
+                    }
+                } else { bind[pid] = it; pressItem(it, pid) }
+            }
+            MotionEvent.ACTION_MOVE -> for (i in 0 until ev.pointerCount) {
+                val pid = ev.getPointerId(i)
+                if (!bind.containsKey(pid)) continue
+                val x = ev.getX(i); val y = ev.getY(i)
+                val cur = bind[pid]
+                if (cur != null && cur.e.type == Element.TYPE_DPAD) { dpadMove(cur, x, y); continue }
+                if (cur != null && !Prefs.slide) continue
+                // 빈 곳에서는 그대로 유지, 다른 버튼에 닿을 때만 전환
+                val n = hit(x, y, false) ?: continue
+                if (n === cur) continue
+                if (cur != null) releaseItem(cur, pid)
+                bind[pid] = n
+                pressItem(n, pid)
+            }
+            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> endPointer(ev.getPointerId(ev.actionIndex))
+            MotionEvent.ACTION_CANCEL -> for (pid in bind.keys.toList()) endPointer(pid)
+        }
+        invalidate()
+        return true
+    }
+
+    /** 키를 보내지 않고 상태만 비운다 (Injector.releaseAll과 같이 씀) */
+    fun reset() {
+        bind.clear()
+        for (it in items) {
+            it.mask = 0; it.dpadPointer = -1; it.active = 0; it.toggled = false
+            it.pressedStep.clear(); it.step = 0
+        }
+        invalidate()
+    }
+
+    override fun onDraw(c: Canvas) {
+        for (it in items) when (it.e.type) {
+            Element.TYPE_DPAD -> {
+                val touching = it.dpadPointer != -1
+                if (it.e.stick) {
+                    // 플로팅이면 누른 자리에 받침이 나타난다
+                    val bx = if (touching && it.e.floating) it.ox else it.cx
+                    val by = if (touching && it.e.floating) it.oy else it.cy
+                    Render.stick(c, it.e, bx, by, it.r, it.mask, it.tx, it.ty, touching, density)
+                } else Render.dpad(c, it.e, it.cx, it.cy, it.r, it.mask, it.tx, it.ty, touching, density)
+            }
+            Element.TYPE_SEQ -> {
+                val idle = SystemClock.uptimeMillis() - it.lastUp > it.e.resetMs
+                val next = if (idle) 0 else it.step
+                Render.button(c, it.e.label, "▶ " + it.e.stepLabel(next), it.cx, it.cy, it.r, it.e.color, it.active > 0, density)
+                // 1단계로 되돌아갈 때 표시가 바뀌도록 다시 그리기 예약
+                if (!idle && it.active == 0) postInvalidateDelayed(it.e.resetMs.toLong())
+            }
+            else -> Render.button(
+                c, it.e.label, if (Prefs.showKeys) Tokens.join(it.e.keys) else null,
+                it.cx, it.cy, it.r, it.e.color, it.active > 0 || it.toggled, density
+            )
+        }
+    }
+}

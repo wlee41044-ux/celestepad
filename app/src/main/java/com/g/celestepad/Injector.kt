@@ -1,0 +1,115 @@
+package com.g.celestepad
+
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.InputEvent
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
+import org.lsposed.hiddenapibypass.HiddenApiBypass
+import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuBinderWrapper
+import rikka.shizuku.SystemServiceHelper
+import java.lang.reflect.Method
+
+/**
+ * Shizuku(셸 권한)로 키 이벤트를 직접 넣는다.
+ * - 같은 키를 여러 버튼이 누르면 마지막 손가락이 뗄 때만 뗀다 (counts)
+ * - 콤보 버튼이 "방향 덮어쓰기"를 하면 그동안 다른 방향키를 잠시 뗀다 (suppress)
+ * - 실제로 눌린 상태(phys)와 원하는 상태를 비교해 필요할 때만 이벤트를 보낸다
+ */
+object Injector {
+    private var im: Any? = null
+    private var injectMethod: Method? = null
+    private val worker = HandlerThread("inject").apply { start() }
+    private val h = Handler(worker.looper)
+    private val main = Handler(Looper.getMainLooper())
+
+    private val counts = HashMap<Int, Int>()
+    private val phys = HashSet<Int>()
+    private val suppress = HashMap<Any, Set<Int>>()
+    private val downTimes = HashMap<Int, Long>()
+
+    var gamepadMode = false
+    var onError: ((String) -> Unit)? = null
+    private var errorShown = false
+
+    fun ready(): Boolean = try {
+        Shizuku.pingBinder() && Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED
+    } catch (_: Throwable) { false }
+
+    /** 성공하면 null, 실패하면 오류 문구 */
+    fun init(): String? = try {
+        if (Build.VERSION.SDK_INT >= 28) HiddenApiBypass.addHiddenApiExemptions("")
+        val binder: IBinder = ShizukuBinderWrapper(SystemServiceHelper.getSystemService("input"))
+        val stub = Class.forName("android.hardware.input.IInputManager\$Stub")
+        val obj = stub.getMethod("asInterface", IBinder::class.java).invoke(null, binder)!!
+        injectMethod = obj.javaClass.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
+        im = obj
+        errorShown = false
+        null
+    } catch (t: Throwable) {
+        (t.cause ?: t).toString()
+    }
+
+    fun press(code: Int) {
+        counts[code] = (counts[code] ?: 0) + 1
+        sync(code)
+    }
+
+    fun release(code: Int) {
+        val cur = counts[code] ?: return
+        if (cur <= 1) counts.remove(code) else counts[code] = cur - 1
+        sync(code)
+    }
+
+    /** owner가 누르는 동안 codes를 막는다. null이면 해제 */
+    fun setSuppress(owner: Any, codes: Set<Int>?) {
+        val before = suppress[owner] ?: emptySet()
+        if (codes == null) suppress.remove(owner) else suppress[owner] = codes
+        for (c in before + (codes ?: emptySet())) sync(c)
+    }
+
+    fun releaseAll() {
+        counts.clear()
+        suppress.clear()
+        for (c in phys.toList()) sync(c)
+    }
+
+    private fun wanted(c: Int): Boolean = (counts[c] ?: 0) > 0 && suppress.values.none { c in it }
+
+    private fun sync(c: Int) {
+        val w = wanted(c)
+        if (w && c !in phys) { phys.add(c); send(c, true) }
+        else if (!w && c in phys) { phys.remove(c); send(c, false) }
+    }
+
+    private fun send(code: Int, down: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        val downTime = if (down) { downTimes[code] = now; now } else downTimes.remove(code) ?: now
+        val source = when {
+            !gamepadMode -> InputDevice.SOURCE_KEYBOARD
+            code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT -> InputDevice.SOURCE_DPAD
+            else -> InputDevice.SOURCE_GAMEPAD
+        }
+        val ev = KeyEvent(
+            downTime, now, if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP,
+            code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM, source
+        )
+        h.post {
+            try {
+                injectMethod!!.invoke(im, ev, 0)
+            } catch (t: Throwable) {
+                if (!errorShown) {
+                    errorShown = true
+                    val msg = (t.cause ?: t).toString()
+                    main.post { onError?.invoke(msg) }
+                }
+            }
+        }
+    }
+}

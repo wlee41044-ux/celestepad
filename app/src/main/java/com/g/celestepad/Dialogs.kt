@@ -1,0 +1,307 @@
+package com.g.celestepad
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Spinner
+import android.widget.TextView
+
+private const val THEME = android.R.style.Theme_DeviceDefault_Dialog_Alert
+
+private fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+private fun Context.section(parent: LinearLayout, t: String) = TextView(this).apply {
+    text = t; textSize = 15f; setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(14), 0, dp(6))
+}.also { parent.addView(it) }
+
+private fun Context.note(parent: LinearLayout, t: String) = TextView(this).apply {
+    text = t; textSize = 12f; alpha = 0.75f
+}.also { parent.addView(it) }
+
+/** 여러 칸을 줄 맞춰 배치 */
+private fun Context.grid(parent: LinearLayout, views: List<View>, cols: Int) {
+    var row: LinearLayout? = null
+    views.forEachIndexed { i, v ->
+        if (i % cols == 0) row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }.also { parent.addView(it) }
+        row!!.addView(v, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    }
+    val rest = views.size % cols
+    if (rest != 0) repeat(cols - rest) { row!!.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)) }
+}
+
+private fun Context.chip(t: String, color: Int, onClick: () -> Unit) = TextView(this).apply {
+    text = t; textSize = 14f; gravity = Gravity.CENTER
+    setTextColor(0xFFFFFFFF.toInt())
+    setPadding(dp(4), dp(10), dp(4), dp(10))
+    background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(color) }
+    setOnClickListener { onClick() }
+    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+}.also { (it.layoutParams as LinearLayout.LayoutParams).setMargins(dp(3), dp(3), dp(3), dp(3)) }
+
+private fun Context.scrollBox(): Pair<ScrollView, LinearLayout> {
+    val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(8)) }
+    return ScrollView(this).apply { addView(root) } to root
+}
+
+private val keyboardKeys get() = Prefs.KEY_OPTIONS.filter { !it.first.startsWith("패드") }
+private val padKeys get() = Prefs.KEY_OPTIONS.filter { it.first.startsWith("패드") }
+
+private fun actionColor(a: String) = when (a) {
+    "jump" -> Colors.JUMP; "dash" -> Colors.DASH; "grab" -> Colors.GRAB; "pause" -> Colors.PAUSE
+    else -> 0xFF90A4AE.toInt()
+}
+
+object Dialogs {
+
+    /** ＋ 추가 메뉴: 동작 키 / 테크닉·콤보 / 키보드 키 / 게임패드 버튼 */
+    fun add(act: Activity, onAdd: (Element, openSettings: Boolean) -> Unit) {
+        val (scroll, root) = act.scrollBox()
+        var dlg: AlertDialog? = null
+        fun pick(e: Element, open: Boolean = false) { dlg?.dismiss(); onAdd(e, open) }
+
+        act.section(root, "동작 버튼")
+        act.note(root, "셀레스트 동작으로 넣어요. 키 설정을 바꿔도 알아서 따라가요.")
+        act.grid(root, Actions.LIST.map { a ->
+            act.chip(Actions.LABEL.getValue(a), 0xFF37474F.toInt()) {
+                pick(Element().apply {
+                    type = Element.TYPE_BUTTON; label = Actions.SHORT.getValue(a); keys = mutableListOf(a)
+                    color = actionColor(a); size = if (a == "pause") 40f else 66f
+                    group = if (a == "pause") "" else "R"
+                })
+            }
+        }, 4)
+
+        act.section(root, "테크닉 · 콤보")
+        act.note(root, "콤보 버튼은 누를 때마다 다음 단계로 넘어가요.")
+        act.grid(root, listOf(
+            act.chip("월바운스\n위대시→점프", 0xFF8D6E2F.toInt()) {
+                pick(Presets.technique().first { it.label == "월바운스" }.copy().apply { id = Element.newId() })
+            },
+            act.chip("대시점프\n대시→점프", 0xFF5E4B8B.toInt()) {
+                pick(Presets.technique().first { it.label == "대시점프" }.copy().apply { id = Element.newId() })
+            },
+            act.chip("위대시\n↑+대시 동시", 0xFF8D3B48.toInt()) {
+                pick(Element().apply {
+                    type = Element.TYPE_BUTTON; label = "위대시"; keys = mutableListOf("up", "dash")
+                    overrideDir = true; color = Colors.DASH; size = 58f
+                })
+            },
+            act.chip("동시 누르기\n직접 고르기", 0xFF37474F.toInt()) {
+                dlg?.dismiss()
+                multi(act, "동시에 누를 키 고르기", emptyList()) { ks ->
+                    if (ks.isNotEmpty()) onAdd(Element().apply {
+                        type = Element.TYPE_BUTTON; label = Tokens.join(ks); keys = ks.toMutableList(); size = 58f
+                        color = Colors.COMBO
+                    }, false)
+                }
+            },
+            act.chip("빈 콤보\n단계 직접 만들기", 0xFF37474F.toInt()) {
+                pick(Element().apply {
+                    type = Element.TYPE_SEQ; label = "콤보"; color = Colors.COMBO; size = 58f
+                }, open = true)
+            },
+            act.chip("조이스틱\n손잡이가 따라 움직임", 0xFF37474F.toInt()) {
+                pick(Element().apply {
+                    type = Element.TYPE_DPAD; label = "조이스틱"; group = "L"; size = 150f
+                    keys = Actions.DIRS.toMutableList(); stick = true
+                })
+            },
+            act.chip("십자 방향패드\n화살표 모양", 0xFF37474F.toInt()) {
+                pick(Element().apply {
+                    type = Element.TYPE_DPAD; label = "패드"; group = "L"; size = 150f
+                    keys = Actions.DIRS.toMutableList(); stick = false
+                })
+            },
+        ), 2)
+
+        act.section(root, "키보드 키")
+        act.note(root, "누른 키 그대로 보내요.")
+        act.grid(root, keyboardKeys.map { (name, code) ->
+            act.chip(name, 0xFF263238.toInt()) {
+                pick(Element().apply {
+                    type = Element.TYPE_BUTTON; label = name; keys = mutableListOf("k:$code")
+                    size = 52f; color = 0xFF90A4AE.toInt()
+                })
+            }
+        }, 6)
+
+        act.section(root, "게임패드 버튼")
+        act.grid(root, padKeys.map { (name, code) ->
+            act.chip(name.removePrefix("패드 "), 0xFF263238.toInt()) {
+                pick(Element().apply {
+                    type = Element.TYPE_BUTTON; label = name.removePrefix("패드 "); keys = mutableListOf("k:$code")
+                    size = 56f; color = 0xFF90A4AE.toInt()
+                })
+            }
+        }, 5)
+
+        dlg = AlertDialog.Builder(act, THEME).setTitle("버튼 추가").setView(scroll)
+            .setNegativeButton("닫기", null).show()
+    }
+
+    /** 키 여러 개 고르기 (동시에 누를 키 / 콤보 한 단계) */
+    fun multi(ctx: Context, title: String, current: List<String>, onDone: (List<String>) -> Unit) {
+        val (scroll, root) = ctx.scrollBox()
+        val checks = LinkedHashMap<String, CheckBox>()
+        fun box(token: String, text: String) = CheckBox(ctx).apply {
+            this.text = text; isChecked = token in current; textSize = 13f
+        }.also { checks[token] = it }
+
+        ctx.section(root, "동작 키")
+        ctx.grid(root, Actions.LIST.map { box(it, Tokens.long(it)) }, 2)
+        ctx.section(root, "키보드 키")
+        ctx.grid(root, keyboardKeys.map { (n, c) -> box("k:$c", n) }, 5)
+        ctx.section(root, "게임패드 버튼")
+        ctx.grid(root, padKeys.map { (n, c) -> box("k:$c", n.removePrefix("패드 ")) }, 4)
+
+        AlertDialog.Builder(ctx, THEME).setTitle(title).setView(scroll)
+            .setPositiveButton("확인") { _, _ -> onDone(checks.filter { it.value.isChecked }.keys.toList()) }
+            .setNegativeButton("취소", null).show()
+    }
+
+    private fun Context.seek(parent: LinearLayout, label: String, min: Int, max: Int, value: Int, unit: String, set: (Int) -> Unit) {
+        val tv = TextView(this).apply { text = "$label: $value$unit" }.also { parent.addView(it) }
+        SeekBar(this).apply {
+            this.max = max - min; progress = (value - min).coerceIn(0, max - min)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) { tv.text = "$label: ${p + min}$unit"; set(p + min) }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }.also { parent.addView(it) }
+    }
+
+    private fun Context.check(parent: LinearLayout, label: String, value: Boolean, set: (Boolean) -> Unit) =
+        CheckBox(this).apply { text = label; isChecked = value; setOnCheckedChangeListener { _, c -> set(c) } }
+            .also { parent.addView(it) }
+
+    private fun watcher(set: (String) -> Unit) = object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        override fun afterTextChanged(s: Editable?) { set(s?.toString() ?: "") }
+    }
+
+    /** 요소 하나의 세부 설정 */
+    fun element(act: Activity, src: Element, onApply: (Element) -> Unit, onDelete: () -> Unit, onClose: () -> Unit) {
+        val e = src.copy()
+        val (scroll, root) = act.scrollBox()
+
+        act.section(root, "이름")
+        val name = EditText(act).apply { setText(e.label); hint = "버튼에 보일 글자" }.also { root.addView(it) }
+
+        act.section(root, "크기 · 묶음")
+        act.seek(root, "크기", 28, 280, e.size.toInt(), "dp") { e.size = it.toFloat() }
+        val groups = listOf("오른쪽 묶음", "왼쪽 묶음", "단독") to listOf("R", "L", "")
+        Spinner(act).apply {
+            adapter = ArrayAdapter(act, android.R.layout.simple_spinner_dropdown_item, groups.first)
+            setSelection(groups.second.indexOf(e.group).coerceAtLeast(0))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { e.group = groups.second[pos] }
+                override fun onNothingSelected(p: AdapterView<*>?) {}
+            }
+        }.also { root.addView(it) }
+        act.note(root, "같은 묶음 안에서는 손가락을 떼지 않고 다른 버튼으로 미끄러뜨릴 수 있어요.")
+
+        if (e.type != Element.TYPE_DPAD) {
+            act.section(root, "색")
+            val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }.also { root.addView(it) }
+            val swatches = mutableListOf<View>()
+            fun refresh() = swatches.forEachIndexed { i, v ->
+                (v.background as GradientDrawable).setStroke(act.dp(3), if (Colors.PALETTE[i] == e.color) 0xFFFFFFFF.toInt() else 0x00000000)
+            }
+            Colors.PALETTE.forEach { col ->
+                val v = View(act).apply {
+                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(col) }
+                    setOnClickListener { e.color = col; refresh() }
+                }
+                row.addView(v, LinearLayout.LayoutParams(act.dp(30), act.dp(30)).apply { setMargins(act.dp(4), act.dp(4), act.dp(4), act.dp(4)) })
+                swatches += v
+            }
+            refresh()
+        }
+
+        when (e.type) {
+            Element.TYPE_BUTTON -> {
+                act.section(root, "누를 키")
+                val tv = TextView(act).apply { text = Tokens.join(e.keys); textSize = 16f }.also { root.addView(it) }
+                Button(act).apply {
+                    text = "키 고르기 (여러 개면 동시에 눌림)"; isAllCaps = false
+                    setOnClickListener { multi(act, "누를 키", e.keys) { e.keys = it.toMutableList(); tv.text = Tokens.join(e.keys) } }
+                }.also { root.addView(it) }
+                act.check(root, "토글: 한 번 누르면 계속 눌림, 다시 누르면 뗌", e.toggle) { e.toggle = it }
+                act.check(root, "누르는 동안 패드 방향 무시 (위대시처럼 정확한 방향용)", e.overrideDir) { e.overrideDir = it }
+            }
+            Element.TYPE_SEQ -> {
+                act.section(root, "콤보 단계")
+                act.note(root, "누를 때마다 다음 단계를 실행해요. 마지막 단계 다음은 1단계로 돌아가요.")
+                val box = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }.also { root.addView(it) }
+                fun fixLabels() { while (e.stepLabels.size < e.steps.size) e.stepLabels.add(""); while (e.stepLabels.size > e.steps.size) e.stepLabels.removeAt(e.stepLabels.size - 1) }
+                fun render() {
+                    fixLabels()
+                    box.removeAllViews()
+                    e.steps.forEachIndexed { i, st ->
+                        val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                        row.addView(TextView(act).apply { text = "${i + 1}. ${Tokens.join(st)}"; textSize = 14f },
+                            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f))
+                        row.addView(EditText(act).apply {
+                            setText(e.stepLabels[i]); hint = "표시 이름"; textSize = 13f
+                            addTextChangedListener(watcher { s -> if (i < e.stepLabels.size) e.stepLabels[i] = s })
+                        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                        row.addView(Button(act).apply {
+                            text = "키"; isAllCaps = false
+                            setOnClickListener { multi(act, "${i + 1}단계 키", st) { e.steps[i] = it.toMutableList(); render() } }
+                        })
+                        row.addView(Button(act).apply {
+                            text = "✕"
+                            setOnClickListener { e.steps.removeAt(i); e.stepLabels.removeAt(i); render() }
+                        })
+                        box.addView(row)
+                    }
+                }
+                render()
+                Button(act).apply {
+                    text = "＋ 단계 추가"; isAllCaps = false
+                    setOnClickListener {
+                        multi(act, "${e.steps.size + 1}단계 키", emptyList()) {
+                            if (it.isNotEmpty()) { e.steps.add(it.toMutableList()); e.stepLabels.add(""); render() }
+                        }
+                    }
+                }.also { root.addView(it) }
+                act.seek(root, "이 시간 동안 안 누르면 1단계로", 200, 3000, e.resetMs, "ms") { e.resetMs = it }
+                act.check(root, "누르는 동안 패드 방향 무시 (월바운스처럼 정확한 방향용)", e.overrideDir) { e.overrideDir = it }
+            }
+            Element.TYPE_DPAD -> {
+                act.section(root, "방향패드 세부 조정")
+                act.seek(root, "가운데 무반응 영역", 0, 60, e.deadzone, "%") { e.deadzone = it }
+                act.seek(root, "대각선 인식 각도", 10, 80, e.diag, "°") { e.diag = it }
+                act.note(root, "대각선 각도가 클수록 대각선이 잘 들어가고, 작을수록 상하좌우가 잘 들어가요. 기본 45°")
+                act.check(root, "조이스틱 모양 (손잡이가 손가락을 따라 움직임)", e.stick) { e.stick = it }
+                act.check(root, "플로팅: 처음 누른 곳에 조이스틱이 나타남", e.floating) { e.floating = it }
+                act.check(root, "4방향만 (대각선 없음)", e.fourWay) { e.fourWay = it }
+            }
+        }
+
+        val title = when (e.type) { Element.TYPE_DPAD -> "방향패드 설정"; Element.TYPE_SEQ -> "콤보 버튼 설정"; else -> "버튼 설정" }
+        AlertDialog.Builder(act, THEME).setTitle(title).setView(scroll)
+            .setPositiveButton("적용") { _, _ -> e.label = name.text.toString(); onApply(e) }
+            .setNeutralButton("삭제") { _, _ -> onDelete() }
+            .setNegativeButton("취소", null)
+            .setOnDismissListener { onClose() }
+            .show()
+    }
+}

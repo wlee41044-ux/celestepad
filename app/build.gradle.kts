@@ -4,43 +4,38 @@ plugins {
 }
 
 android {
-    namespace = "com.celestepad"
+    namespace = "com.g.celestepad"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.celestepad"
+        applicationId = "com.celestepad"  // v1.x와 같은 앱 ID 유지(덮어 설치)
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5  // v1.3(4)보다 커야 덮어 설치됨
+        versionName = "2.0"
     }
 
+    // 고정 서명 키: 다음 버전도 지우지 않고 덮어 설치 가능
     signingConfigs {
-        create("release") {
+        create("fixed") {
             storeFile = file("celestepad.jks")
             storePassword = "celestepad"
             keyAlias = "celestepad"
             keyPassword = "celestepad"
         }
     }
-
     buildTypes {
-        release {
+        getByName("debug") { signingConfig = signingConfigs.getByName("fixed") }
+        getByName("release") {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
-        }
-        debug {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName("fixed")
         }
     }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    kotlinOptions { jvmTarget = "17" }
 }
 
 dependencies {
