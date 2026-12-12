@@ -33,7 +33,14 @@ object Prefs {
     const val BTN_Y = "btn_y"
     const val GEAR_X = "gear_x"
     const val GEAR_Y = "gear_y"
-    val POSITION_KEYS = listOf(PAD_X, PAD_Y, BTN_X, BTN_Y, GEAR_X, GEAR_Y)
+    val BUTTON_ACTIONS = listOf(Action.JUMP, Action.DASH, Action.GRAB, Action.PAUSE)
+
+    /** 버튼별 중심 좌표 */
+    fun buttonXKey(a: Action): String = "btn_${a.prefId}_cx"
+    fun buttonYKey(a: Action): String = "btn_${a.prefId}_cy"
+
+    val POSITION_KEYS: List<String> = listOf(PAD_X, PAD_Y, BTN_X, BTN_Y, GEAR_X, GEAR_Y) +
+        BUTTON_ACTIONS.flatMap { listOf(buttonXKey(it), buttonYKey(it)) }
 
     fun of(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)

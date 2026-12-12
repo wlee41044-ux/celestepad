@@ -23,6 +23,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
+import kotlin.math.hypot
 import kotlin.math.max
 
 class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeListener,
@@ -32,6 +33,25 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         const val ACTION_STOP = "com.celestepad.action.STOP"
         private const val CHANNEL_ID = "overlay"
         private const val NOTIFICATION_ID = 1
+
+        /** 예전 묶음 배치 기준(크기 210dp 정사각형 안의 위치 비율과 반지름 비율) */
+        private const val CLUSTER_DP = 210f
+
+        private class Spec(
+            val action: Action,
+            val label: String,
+            val fx: Float,
+            val fy: Float,
+            val fr: Float,
+            val color: Int,
+        )
+
+        private val SPECS = listOf(
+            Spec(Action.JUMP, "점프", 0.5f, 0.77f, 0.18f, 0x4CAF50),
+            Spec(Action.DASH, "대시", 0.22f, 0.5f, 0.18f, 0xE53935),
+            Spec(Action.GRAB, "잡기", 0.78f, 0.5f, 0.18f, 0x1E88E5),
+            Spec(Action.PAUSE, "Ⅱ", 0.5f, 0.23f, 0.12f, 0x9E9E9E),
+        )
 
         @Volatile
         var running = false
@@ -49,10 +69,10 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     private lateinit var wm: WindowManager
     private lateinit var prefs: SharedPreferences
     private lateinit var pad: PadView
-    private lateinit var buttons: ButtonsView
+    private val buttonViews = LinkedHashMap<Action, ButtonView>()
+    private val buttonLps = HashMap<Action, WindowManager.LayoutParams>()
     private lateinit var gear: GearView
     private val padLp = makeLp()
-    private val btnLp = makeLp()
     private val gearLp = makeLp()
 
     private var created = false
@@ -60,6 +80,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     private var editing = false
     private var hidden = false
     private val heldKeys = HashMap<Action, Int>()
+    private val pressCounts = HashMap<Action, Int>()
+    private val screenLoc = IntArray(2)
     private var vibrator: Vibrator? = null
     private var lastVibrate = 0L
 
@@ -81,7 +103,13 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
         pad = PadView(this).also { it.listener = this }
         applyDiagonal()
-        buttons = ButtonsView(this).also { it.listener = this }
+        for (spec in SPECS) {
+            val v = ButtonView(this, spec.action, spec.label, spec.color)
+            v.listener = this
+            v.resolver = { x, y -> buttonAt(x, y) }
+            buttonViews[spec.action] = v
+            buttonLps[spec.action] = makeLp()
+        }
         gear = GearView(this).also {
             it.onClick = { onGearClick() }
             it.onLongClick = { setHidden(!hidden) }
@@ -94,7 +122,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         applyOpacity()
 
         wm.addView(pad, padLp)
-        wm.addView(buttons, btnLp)
+        addButtons()
         wm.addView(gear, gearLp)
         controlsShown = true
         created = true
@@ -116,11 +144,11 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         if (created) {
             prefs.unregisterOnSharedPreferenceChangeListener(this)
             pad.releaseAll()
-            buttons.releaseAll()
+            for (v in buttonViews.values) v.releaseAll()
             releaseHeld()
             if (controlsShown) {
                 safeRemove(pad)
-                safeRemove(buttons)
+                for (v in buttonViews.values) safeRemove(v)
             }
             safeRemove(gear)
             created = false
@@ -133,7 +161,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         super.onConfigurationChanged(newConfig)
         if (!created) return
         clamp(padLp)
-        clamp(btnLp)
+        for (lp in buttonLps.values) clamp(lp)
         clamp(gearLp)
         updateAll()
     }
@@ -207,8 +235,18 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         val scale = Prefs.size(prefs) / 100f
         padLp.width = (dp(170f) * scale).toInt()
         padLp.height = padLp.width
-        btnLp.width = (dp(210f) * scale).toInt()
-        btnLp.height = btnLp.width
+        for (spec in SPECS) {
+            val lp = buttonLps.getValue(spec.action)
+            val centerX = lp.x + lp.width / 2
+            val centerY = lp.y + lp.height / 2
+            lp.width = (2f * spec.fr * dp(CLUSTER_DP) * scale).toInt()
+            lp.height = lp.width
+            // 크기를 바꿔도 버튼 중심은 그대로
+            if (created) {
+                lp.x = centerX - lp.width / 2
+                lp.y = centerY - lp.height / 2
+            }
+        }
         gearLp.width = dp(44f).toInt()
         gearLp.height = gearLp.width
     }
@@ -218,12 +256,23 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         val margin = dp(32f).toInt()
         padLp.x = prefs.getInt(Prefs.PAD_X, -1).let { if (it < 0) margin else it }
         padLp.y = prefs.getInt(Prefs.PAD_Y, -1).let { if (it < 0) s.y - padLp.height - margin else it }
-        btnLp.x = prefs.getInt(Prefs.BTN_X, -1).let { if (it < 0) s.x - btnLp.width - margin else it }
-        btnLp.y = prefs.getInt(Prefs.BTN_Y, -1).let { if (it < 0) s.y - btnLp.height - margin else it }
+        // 버튼별 위치(중심 좌표). 저장된 값이 없으면 예전 묶음 배치 기준으로 놓는다.
+        val cluster = (dp(CLUSTER_DP) * Prefs.size(prefs) / 100f).toInt()
+        val clusterX = prefs.getInt(Prefs.BTN_X, -1).let { if (it < 0) s.x - cluster - margin else it }
+        val clusterY = prefs.getInt(Prefs.BTN_Y, -1).let { if (it < 0) s.y - cluster - margin else it }
+        for (spec in SPECS) {
+            val lp = buttonLps.getValue(spec.action)
+            val cx = prefs.getInt(Prefs.buttonXKey(spec.action), -1)
+                .let { if (it < 0) clusterX + (spec.fx * cluster).toInt() else it }
+            val cy = prefs.getInt(Prefs.buttonYKey(spec.action), -1)
+                .let { if (it < 0) clusterY + (spec.fy * cluster).toInt() else it }
+            lp.x = cx - lp.width / 2
+            lp.y = cy - lp.height / 2
+            clamp(lp)
+        }
         gearLp.x = prefs.getInt(Prefs.GEAR_X, -1).let { if (it < 0) (s.x - gearLp.width) / 2 else it }
         gearLp.y = prefs.getInt(Prefs.GEAR_Y, -1).let { if (it < 0) dp(6f).toInt() else it }
         clamp(padLp)
-        clamp(btnLp)
         clamp(gearLp)
     }
 
@@ -235,7 +284,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     private fun applyOpacity() {
         val a = Prefs.opacity(prefs) / 100f
         pad.alpha = a
-        buttons.alpha = a
+        for (v in buttonViews.values) v.alpha = a
         gear.alpha = if (hidden) 0.35f else max(a, 0.6f)
     }
 
@@ -246,11 +295,14 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     }
 
     private fun savePositions() {
-        prefs.edit()
+        val e = prefs.edit()
             .putInt(Prefs.PAD_X, padLp.x).putInt(Prefs.PAD_Y, padLp.y)
-            .putInt(Prefs.BTN_X, btnLp.x).putInt(Prefs.BTN_Y, btnLp.y)
             .putInt(Prefs.GEAR_X, gearLp.x).putInt(Prefs.GEAR_Y, gearLp.y)
-            .apply()
+        for ((a, lp) in buttonLps) {
+            e.putInt(Prefs.buttonXKey(a), lp.x + lp.width / 2)
+            e.putInt(Prefs.buttonYKey(a), lp.y + lp.height / 2)
+        }
+        e.apply()
     }
 
     private fun update(v: View, lp: WindowManager.LayoutParams) {
@@ -263,7 +315,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     private fun updateAll() {
         if (controlsShown) {
             update(pad, padLp)
-            update(buttons, btnLp)
+            for ((a, v) in buttonViews) update(v, buttonLps.getValue(a))
         }
         update(gear, gearLp)
     }
@@ -273,6 +325,27 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             wm.removeView(v)
         } catch (e: IllegalArgumentException) {
         }
+    }
+
+    private fun addButtons() {
+        for ((a, v) in buttonViews) wm.addView(v, buttonLps.getValue(a))
+    }
+
+    /** 화면 좌표에서 가장 가까운 버튼(반지름의 1.35배 안). 미끄러뜨려 전환할 때 쓴다. */
+    private fun buttonAt(sx: Float, sy: Float): Action? {
+        var best: Action? = null
+        var bestD = Float.MAX_VALUE
+        for ((a, v) in buttonViews) {
+            val r = v.width / 2f
+            if (r <= 0f) continue
+            v.getLocationOnScreen(screenLoc)
+            val d = hypot(sx - (screenLoc[0] + r), sy - (screenLoc[1] + r)) / r
+            if (d < bestD) {
+                bestD = d
+                best = a
+            }
+        }
+        return if (bestD <= 1.35f) best else null
     }
 
     private fun moveBy(v: View, lp: WindowManager.LayoutParams, dx: Int, dy: Int) {
@@ -292,7 +365,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         if (e == editing) return
         editing = e
         pad.editMode = e
-        buttons.editMode = e
+        for (v in buttonViews.values) v.editMode = e
         gear.editing = e
         releaseHeld()
         if (!e) savePositions()
@@ -304,16 +377,16 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         hidden = h
         if (h) {
             pad.releaseAll()
-            buttons.releaseAll()
+            for (v in buttonViews.values) v.releaseAll()
             releaseHeld()
             if (controlsShown) {
                 safeRemove(pad)
-                safeRemove(buttons)
+                for (v in buttonViews.values) safeRemove(v)
                 controlsShown = false
             }
         } else if (!controlsShown) {
             wm.addView(pad, padLp)
-            wm.addView(buttons, btnLp)
+            addButtons()
             controlsShown = true
         }
         applyOpacity()
@@ -323,6 +396,11 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
     override fun onPress(action: Action) {
         if (editing || hidden) return
+        // 같은 버튼을 여러 손가락이 누를 수 있으므로 횟수를 센다
+        val c = (pressCounts[action] ?: 0) + 1
+        pressCounts[action] = c
+        if (c > 1) return
+        buttonViews[action]?.lit = true
         val gamepad = Prefs.isGamepad(prefs)
         val code = Prefs.key(prefs, action, gamepad)
         heldKeys.remove(action)?.let { KeyInjector.release(it) }
@@ -332,11 +410,18 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     }
 
     override fun onRelease(action: Action) {
+        val c = pressCounts[action] ?: return
+        if (c > 1) {
+            pressCounts[action] = c - 1
+            return
+        }
+        pressCounts.remove(action)
+        buttonViews[action]?.lit = false
         heldKeys.remove(action)?.let { KeyInjector.release(it) }
     }
 
     override fun onDrag(view: View, dx: Int, dy: Int) {
-        val lp = if (view === pad) padLp else btnLp
+        val lp = if (view is ButtonView) buttonLps.getValue(view.action) else padLp
         moveBy(view, lp, dx, dy)
     }
 
@@ -347,6 +432,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     private fun releaseHeld() {
         for (code in heldKeys.values) KeyInjector.release(code)
         heldKeys.clear()
+        pressCounts.clear()
+        for (v in buttonViews.values) v.lit = false
     }
 
     private fun vibrate() {
@@ -368,7 +455,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             key == Prefs.SIZE -> {
                 applySizes()
                 clamp(padLp)
-                clamp(btnLp)
+                for (lp in buttonLps.values) clamp(lp)
                 updateAll()
             }
             key == Prefs.OPACITY -> applyOpacity()
