@@ -160,8 +160,11 @@ class OverlayService : Service() {
             }
             minX -= pad; minY -= pad; maxX += pad; maxY += pad
             val w = (maxX - minX).toInt(); val h = (maxY - minY).toInt()
-            val v = GroupView(this, this, list, minX, minY, w, h, sw, sh).apply { this.alpha = alpha }
-            wm.addView(v, params(w, h, minX.toInt(), minY.toInt(), Gravity.TOP or Gravity.START))
+            // Android 12+는 불투명도 80% 넘는 다른 앱 창 아래로는 터치를 넘겨주지 않으므로
+            // 창 자체 투명도를 0.8 이하로 두고, 나머지는 뷰 투명도로 맞춘다
+            val winAlpha = min(alpha, 0.8f).coerceAtLeast(0.01f)
+            val v = GroupView(this, this, list, minX, minY, w, h, sw, sh).apply { this.alpha = min(1f, alpha / winAlpha) }
+            wm.addView(v, params(w, h, minX.toInt(), minY.toInt(), Gravity.TOP or Gravity.START).apply { this.alpha = winAlpha })
             windows += v; groups += v
         }
 

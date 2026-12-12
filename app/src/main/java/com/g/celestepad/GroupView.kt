@@ -3,9 +3,12 @@ package com.g.celestepad
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Region
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
+import java.lang.reflect.Proxy
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -57,6 +60,70 @@ class GroupView(
     private val bind = HashMap<Int, Item?>()
 
     override fun onMeasure(wm: Int, hm: Int) = setMeasuredDimension(w, h)
+
+    // ── 터치 통과 ─────────────────────────────
+    // 창은 묶음 전체를 감싸는 사각형이지만, 실제로 터치를 받는 곳은 버튼 원 안쪽뿐.
+    // 나머지 빈 곳의 터치는 아래 게임 화면으로 그대로 넘어간다.
+
+    private var insetsListener: Any? = null
+
+    private fun touchRegion(): Region {
+        val reg = Region()
+        for (it in items) {
+            val limit = if (it.e.type == Element.TYPE_DPAD) 1.1f else 1.15f
+            val rr = it.r * limit
+            // 원을 가로 띠로 잘라 근사
+            val n = 12
+            for (k in 0 until n) {
+                val y0 = -rr + 2 * rr * k / n; val y1 = -rr + 2 * rr * (k + 1) / n
+                val ym = if (abs(y0) < abs(y1)) y0 else y1
+                val hw = kotlin.math.sqrt((rr * rr - ym * ym).coerceAtLeast(0f)).coerceAtLeast(rr * 0.3f)
+                reg.op(
+                    (it.cx - hw).toInt(), (it.cy + y0).toInt(), (it.cx + hw).toInt() + 1, (it.cy + y1).toInt() + 1,
+                    Region.Op.UNION
+                )
+            }
+        }
+        return reg
+    }
+
+    private fun installTouchRegion() {
+        if (insetsListener != null) return
+        try {
+            val lc = Class.forName("android.view.ViewTreeObserver\$OnComputeInternalInsetsListener")
+            val region = touchRegion()
+            val proxy = Proxy.newProxyInstance(lc.classLoader, arrayOf(lc)) { self, m, args ->
+                when (m.name) {
+                    "onComputeInternalInsets" -> {
+                        val info = args!![0]
+                        info.javaClass.getMethod("setTouchableInsets", Int::class.javaPrimitiveType).invoke(info, 3) // TOUCHABLE_INSETS_REGION
+                        (info.javaClass.getField("touchableRegion").get(info) as Region).set(region)
+                        null
+                    }
+                    "equals" -> self === args?.get(0)
+                    "hashCode" -> System.identityHashCode(self)
+                    "toString" -> "CelestePadTouchRegion"
+                    else -> null
+                }
+            }
+            ViewTreeObserver::class.java.getMethod("addOnComputeInternalInsetsListener", lc).invoke(viewTreeObserver, proxy)
+            insetsListener = proxy
+        } catch (_: Throwable) {
+            // 지원 안 되는 기기면 예전처럼 사각형 전체가 터치를 받는다
+        }
+    }
+
+    private fun removeTouchRegion() {
+        val p = insetsListener ?: return
+        insetsListener = null
+        try {
+            val lc = Class.forName("android.view.ViewTreeObserver\$OnComputeInternalInsetsListener")
+            ViewTreeObserver::class.java.getMethod("removeOnComputeInternalInsetsListener", lc).invoke(viewTreeObserver, p)
+        } catch (_: Throwable) {}
+    }
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); installTouchRegion() }
+    override fun onDetachedFromWindow() { removeTouchRegion(); super.onDetachedFromWindow() }
 
     private fun hit(x: Float, y: Float, withDpad: Boolean): Item? {
         var best: Item? = null; var bestD = Float.MAX_VALUE
