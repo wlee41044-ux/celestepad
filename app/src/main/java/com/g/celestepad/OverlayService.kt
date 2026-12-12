@@ -1,5 +1,6 @@
 package com.g.celestepad
 
+import android.app.AlertDialog
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -15,6 +16,7 @@ import android.os.IBinder
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -29,6 +31,7 @@ class OverlayService : Service() {
         var instance: OverlayService? = null
         const val ACTION_STOP = "stop"
         const val ACTION_RELOAD = "reload"
+        const val ACTION_TOGGLE_HIDE = "toggle_hide"
 
         /** 가로 화면 기준 실제 화면 크기 */
         fun screenSize(c: Context): Pair<Int, Int> {
@@ -64,24 +67,41 @@ class OverlayService : Service() {
     private fun startAsForeground() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("pad", "셀레스트 패드", NotificationManager.IMPORTANCE_LOW))
-        val stopPi = PendingIntent.getService(
-            this, 0, Intent(this, OverlayService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
-        )
-        val openPi = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(this, "pad")
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("셀레스트 패드 켜짐")
-            .setContentText("⚙ 누르면 배치 편집, 길게 누르면 숨기기")
-            .setContentIntent(openPi)
-            .addAction(Notification.Action.Builder(null, "끄기", stopPi).build())
-            .setOngoing(true)
-            .build()
+        val n = notification()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(1, n)
     }
 
+    /** 알림: 숨기기/다시 표시, 끄기 버튼 */
+    private fun notification(): Notification {
+        val stopPi = PendingIntent.getService(
+            this, 0, Intent(this, OverlayService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
+        )
+        val hidePi = PendingIntent.getService(
+            this, 2, Intent(this, OverlayService::class.java).setAction(ACTION_TOGGLE_HIDE), PendingIntent.FLAG_IMMUTABLE
+        )
+        val openPi = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, "pad")
+            .setSmallIcon(if (hidden) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+            .setContentTitle(if (hidden) "셀레스트 패드 숨김" else "셀레스트 패드 켜짐")
+            .setContentText(if (hidden) "◎ 누르거나 '다시 표시'로 되돌리기" else "⚙ 누르면 배치 편집, 길게 누르면 숨기기·끄기")
+            .setContentIntent(openPi)
+            .addAction(Notification.Action.Builder(null, if (hidden) "다시 표시" else "숨기기", hidePi).build())
+            .addAction(Notification.Action.Builder(null, "끄기", stopPi).build())
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun updateNotification() {
+        try { getSystemService(NotificationManager::class.java).notify(1, notification()) } catch (_: Throwable) {}
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_TOGGLE_HIDE) {
+            if (running) toggleHidden() else stopSelf()
+            return START_NOT_STICKY
+        }
         if (!Injector.ready()) { toast("Shizuku가 꺼져 있거나 권한이 없어요"); stopSelf(); return START_NOT_STICKY }
         val err = Injector.init()
         if (err != null) { toast("입력 연결 실패: $err"); stopSelf(); return START_NOT_STICKY }
@@ -114,6 +134,7 @@ class OverlayService : Service() {
     fun build() {
         removeAll()
         hidden = false
+        updateNotification()
         hapticOn = Prefs.haptic
         Injector.gamepadMode = Prefs.gamepad
 
@@ -150,8 +171,8 @@ class OverlayService : Service() {
             text = "⚙"; textSize = 18f; gravity = Gravity.CENTER; setTextColor(0xFFFFFFFF.toInt())
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x66000000) }
             this.alpha = 0.8f
-            setOnClickListener { openEditor() }
-            setOnLongClickListener { toggleHidden(); true }
+            setOnClickListener { if (hidden) toggleHidden() else openEditor() }
+            setOnLongClickListener { if (hidden) toggleHidden() else showMenu(); true }
         }
         wm.addView(hv, params(hs, hs, 0, dp(4f).toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         windows += hv; handle = hv
@@ -173,13 +194,37 @@ class OverlayService : Service() {
         windows.forEach { it.visibility = vis }
     }
 
+    /** ⚙ 길게 누르기: 잠시 숨기기 / 패드 끄기 */
+    private fun showMenu() {
+        clearInput()
+        buzz()
+        try {
+            val ctx = ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            AlertDialog.Builder(ctx)
+                .setTitle("셀레스트 패드")
+                .setItems(arrayOf("잠시 숨기기", "패드 끄기(정지)", "취소")) { _, which ->
+                    when (which) {
+                        0 -> if (!hidden) toggleHidden()
+                        1 -> { toast("패드를 껐어요"); stopSelf() }
+                    }
+                }
+                .create().apply {
+                    window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+                    show()
+                }
+        } catch (_: Throwable) {
+            toggleHidden() // 메뉴를 띄울 수 없으면 예전처럼 바로 숨김
+        }
+    }
+
     private fun toggleHidden() {
         clearInput()
         hidden = !hidden
         val vis = if (hidden) View.GONE else View.VISIBLE
         groups.forEach { it.visibility = vis }
         handle?.text = if (hidden) "◎" else "⚙"
-        toast(if (hidden) "숨김 (◎ 길게 누르면 다시 표시)" else "다시 표시")
+        toast(if (hidden) "숨김 (◎ 누르면 다시 표시)" else "다시 표시")
+        updateNotification()
     }
 
     private fun removeAll() {
