@@ -207,6 +207,20 @@ class MainActivity : Activity() {
         }
         root.addView(sw)
 
+        root.addView(header("표시할 버튼"))
+        root.addView(TextView(this).apply {
+            text = "확인/뒤로/저널은 타이틀·파일 선택·챕터 선택·일시정지 메뉴에서 쓰는 버튼입니다. 필요 없는 버튼은 꺼 두세요."
+        })
+        for (a in Prefs.BUTTON_ACTIONS) {
+            root.addView(android.widget.CheckBox(this).apply {
+                text = a.label
+                isChecked = Prefs.buttonVisible(prefs, a)
+                setOnCheckedChangeListener { _, checked ->
+                    prefs.edit().putBoolean(Prefs.visibleKey(a), checked).apply()
+                }
+            })
+        }
+
         root.addView(header("위치"))
         root.addView(button("버튼 위치 초기화") {
             val e = prefs.edit()
@@ -222,6 +236,8 @@ class MainActivity : Activity() {
                 "3. 컨트롤러를 시작한 뒤 게임으로 돌아가세요.\n\n" +
                 "• 왼쪽 패드: 8방향(기본 45°씩, 대각선 범위·각도 조절 가능). 손가락을 미끄러뜨려 방향을 바꿉니다.\n" +
                 "• 오른쪽: 점프/대시/잡기/일시정지. 미끄러뜨려 버튼을 바꿀 수 있습니다.\n" +
+                "• 오른쪽 위: 확인/뒤로/저널 (메뉴용). 대화는 대시 키(X)와 같습니다.\n" +
+                "• 메뉴 이동은 왼쪽 패드, 선택은 확인(또는 점프), 취소는 뒤로(또는 대시)로 합니다.\n" +
                 "• 화면 위 ⚙: 누르면 위치 편집(패드와 버튼을 하나씩 끌어서 이동, ✓로 저장), 길게 누르면 숨기기/보이기."
             setPadding(0, dp(4), 0, 0)
         })

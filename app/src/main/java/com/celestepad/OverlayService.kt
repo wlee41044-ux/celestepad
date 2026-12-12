@@ -44,6 +44,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             val fy: Float,
             val fr: Float,
             val color: Int,
+            /** 0 이상이면 기본 위치가 화면 오른쪽 위 줄의 해당 칸(메뉴 버튼) */
+            val topSlot: Int = -1,
         )
 
         private val SPECS = listOf(
@@ -51,6 +53,9 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             Spec(Action.DASH, "대시", 0.22f, 0.5f, 0.18f, 0xE53935),
             Spec(Action.GRAB, "잡기", 0.78f, 0.5f, 0.18f, 0x1E88E5),
             Spec(Action.PAUSE, "Ⅱ", 0.5f, 0.23f, 0.12f, 0x9E9E9E),
+            Spec(Action.CONFIRM, "확인", 0f, 0f, 0.12f, 0x43A047, topSlot = 2),
+            Spec(Action.BACK, "뒤로", 0f, 0f, 0.12f, 0x757575, topSlot = 1),
+            Spec(Action.JOURNAL, "저널", 0f, 0f, 0.12f, 0x8E24AA, topSlot = 0),
         )
 
         @Volatile
@@ -148,7 +153,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             releaseHeld()
             if (controlsShown) {
                 safeRemove(pad)
-                for (v in buttonViews.values) safeRemove(v)
+                removeButtons()
             }
             safeRemove(gear)
             created = false
@@ -262,10 +267,19 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         val clusterY = prefs.getInt(Prefs.BTN_Y, -1).let { if (it < 0) s.y - cluster - margin else it }
         for (spec in SPECS) {
             val lp = buttonLps.getValue(spec.action)
-            val cx = prefs.getInt(Prefs.buttonXKey(spec.action), -1)
-                .let { if (it < 0) clusterX + (spec.fx * cluster).toInt() else it }
-            val cy = prefs.getInt(Prefs.buttonYKey(spec.action), -1)
-                .let { if (it < 0) clusterY + (spec.fy * cluster).toInt() else it }
+            // 메뉴 버튼 기본 위치: 오른쪽 위에 한 줄로 (오른쪽부터 저널, 뒤로, 확인)
+            val slotX = s.x - margin - lp.width / 2 - spec.topSlot * (lp.width + dp(12f).toInt())
+            val slotY = margin / 2 + lp.height / 2
+            val cx = prefs.getInt(Prefs.buttonXKey(spec.action), -1).let {
+                if (it >= 0) it
+                else if (spec.topSlot >= 0) slotX
+                else clusterX + (spec.fx * cluster).toInt()
+            }
+            val cy = prefs.getInt(Prefs.buttonYKey(spec.action), -1).let {
+                if (it >= 0) it
+                else if (spec.topSlot >= 0) slotY
+                else clusterY + (spec.fy * cluster).toInt()
+            }
             lp.x = cx - lp.width / 2
             lp.y = cy - lp.height / 2
             clamp(lp)
@@ -327,8 +341,22 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         }
     }
 
+    private val addedButtons = HashSet<Action>()
+
+    /** 설정에서 켜 둔 버튼만 화면에 올린다. */
     private fun addButtons() {
-        for ((a, v) in buttonViews) wm.addView(v, buttonLps.getValue(a))
+        for ((a, v) in buttonViews) {
+            if (Prefs.buttonVisible(prefs, a) && addedButtons.add(a)) {
+                wm.addView(v, buttonLps.getValue(a))
+            }
+        }
+    }
+
+    private fun removeButtons() {
+        for ((a, v) in buttonViews) {
+            v.releaseAll()
+            if (addedButtons.remove(a)) safeRemove(v)
+        }
     }
 
     /** 화면 좌표에서 가장 가까운 버튼(반지름의 1.35배 안). 미끄러뜨려 전환할 때 쓴다. */
@@ -336,6 +364,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         var best: Action? = null
         var bestD = Float.MAX_VALUE
         for ((a, v) in buttonViews) {
+            if (a !in addedButtons) continue
             val r = v.width / 2f
             if (r <= 0f) continue
             v.getLocationOnScreen(screenLoc)
@@ -381,7 +410,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             releaseHeld()
             if (controlsShown) {
                 safeRemove(pad)
-                for (v in buttonViews.values) safeRemove(v)
+                removeButtons()
                 controlsShown = false
             }
         } else if (!controlsShown) {
@@ -460,6 +489,13 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             }
             key == Prefs.OPACITY -> applyOpacity()
             key == Prefs.DIAG_WIDTH || key == Prefs.DIAG_ANGLE -> applyDiagonal()
+            key != null && key.startsWith("show_") -> {
+                if (controlsShown) {
+                    removeButtons()
+                    releaseHeld()
+                    addButtons()
+                }
+            }
             key == null || (key in Prefs.POSITION_KEYS && !prefs.contains(key)) -> {
                 applyPositions()
                 updateAll()

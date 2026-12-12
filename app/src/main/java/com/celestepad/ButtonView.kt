@@ -93,7 +93,7 @@ class ButtonView(
         fillPaint.color = ((if (lit) 0xEE else 0x77) shl 24) or color
         canvas.drawCircle(cx, cy, r, fillPaint)
         canvas.drawCircle(cx, cy, r, ringPaint)
-        textPaint.textSize = if (action == Action.PAUSE) r * 0.8f else r * 0.55f
+        textPaint.textSize = if (label.length <= 1) r * 0.8f else r * 0.52f
         val fm = textPaint.fontMetrics
         canvas.drawText(label, cx, cy - (fm.ascent + fm.descent) / 2f, textPaint)
         drawEditFrame(canvas)

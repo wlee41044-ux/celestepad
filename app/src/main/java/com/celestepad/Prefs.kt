@@ -12,7 +12,10 @@ enum class Action(val label: String) {
     JUMP("점프"),
     DASH("대시"),
     GRAB("잡기"),
-    PAUSE("일시정지");
+    PAUSE("일시정지"),
+    CONFIRM("확인"),
+    BACK("뒤로"),
+    JOURNAL("저널");
 
     val prefId: String get() = name.lowercase()
 }
@@ -33,7 +36,14 @@ object Prefs {
     const val BTN_Y = "btn_y"
     const val GEAR_X = "gear_x"
     const val GEAR_Y = "gear_y"
-    val BUTTON_ACTIONS = listOf(Action.JUMP, Action.DASH, Action.GRAB, Action.PAUSE)
+    val BUTTON_ACTIONS = listOf(
+        Action.JUMP, Action.DASH, Action.GRAB, Action.PAUSE,
+        Action.CONFIRM, Action.BACK, Action.JOURNAL,
+    )
+
+    /** 버튼 표시 여부 */
+    fun visibleKey(a: Action): String = "show_${a.prefId}"
+    fun buttonVisible(p: SharedPreferences, a: Action): Boolean = p.getBoolean(visibleKey(a), true)
 
     /** 버튼별 중심 좌표 */
     fun buttonXKey(a: Action): String = "btn_${a.prefId}_cx"
@@ -63,6 +73,10 @@ object Prefs {
         Action.DASH -> if (gamepad) KeyEvent.KEYCODE_BUTTON_X else KeyEvent.KEYCODE_X
         Action.GRAB -> if (gamepad) KeyEvent.KEYCODE_BUTTON_R1 else KeyEvent.KEYCODE_Z
         Action.PAUSE -> if (gamepad) KeyEvent.KEYCODE_BUTTON_START else KeyEvent.KEYCODE_ESCAPE
+        // 메뉴용: 확인(Enter/A), 뒤로가기(안드로이드 뒤로/B), 저널(Tab/Select)
+        Action.CONFIRM -> if (gamepad) KeyEvent.KEYCODE_BUTTON_A else KeyEvent.KEYCODE_ENTER
+        Action.BACK -> if (gamepad) KeyEvent.KEYCODE_BUTTON_B else KeyEvent.KEYCODE_BACK
+        Action.JOURNAL -> if (gamepad) KeyEvent.KEYCODE_BUTTON_SELECT else KeyEvent.KEYCODE_TAB
     }
 
     fun key(p: SharedPreferences, action: Action, gamepad: Boolean = isGamepad(p)): Int =
@@ -101,6 +115,7 @@ object Prefs {
         list += listOf(
             KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_ESCAPE,
             KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_DEL,
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_MENU,
             KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT,
             KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT,
             KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT,
