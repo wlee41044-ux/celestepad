@@ -42,6 +42,9 @@ abstract class ControlView(context: Context) : View(context) {
     private var lastRawY = 0f
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            parent?.requestDisallowInterceptTouchEvent(true)
+        }
         if (editMode) handleDrag(event) else handleControl(event)
         return true
     }

@@ -12,12 +12,30 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
 
-/** 8방향 패드. 360°를 45°씩 8칸으로 나눈다. */
+/**
+ * 8방향 패드. 기본은 360°를 45°씩 8칸으로 나눈다.
+ * 대각선 칸의 폭(diagWidth)과 중심 각도(diagAngle, 가로축 기준)를 바꿀 수 있다.
+ * 네 대각선은 가로/세로축에 대해 대칭으로 적용된다.
+ */
 class PadView(context: Context) : ControlView(context) {
 
     companion object {
         private const val DEAD_ZONE = 0.2f
     }
+
+    /** 대각선 칸의 폭(°) */
+    var diagWidth = 45f
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /** 대각선 칸 중심의 각도(가로축 기준 °) */
+    var diagAngle = 45f
+        set(value) {
+            field = value
+            invalidate()
+        }
 
     private var pointerId = -1
     private var sector = -1
@@ -76,7 +94,41 @@ class PadView(context: Context) : ControlView(context) {
         }
         var deg = Math.toDegrees(atan2(-dy.toDouble(), dx.toDouble()))
         if (deg < 0) deg += 360.0
-        setSector(((deg + 22.5) / 45.0).toInt() % 8)
+        setSector(sectorOf(deg.toFloat()))
+    }
+
+    /** 대각선 반폭. 대각선 칸이 가로/세로축을 넘지 않도록 제한한다. */
+    private fun halfWidth(): Float =
+        minOf(diagWidth / 2f, diagAngle, 90f - diagAngle).coerceAtLeast(0f)
+
+    /** 각도(0..360, 반시계, 오른쪽=0) → 칸 번호(0=오른쪽, 1=오른쪽위, ... 7=오른쪽아래) */
+    private fun sectorOf(deg: Float): Int {
+        val q = (deg / 90f).toInt().coerceIn(0, 3)
+        val local = deg - 90f * q
+        // 가로축으로부터의 각도(0..90)
+        val h = if (q % 2 == 0) local else 90f - local
+        val hw = halfWidth()
+        return when {
+            h < diagAngle - hw -> if (q == 0 || q == 3) 0 else 4
+            h > diagAngle + hw -> if (q <= 1) 2 else 6
+            else -> 2 * q + 1
+        }
+    }
+
+    /** 칸의 시작각과 끝각(반시계, 도) */
+    private fun sectorRange(s: Int): Pair<Float, Float> {
+        val a = diagAngle
+        val hw = halfWidth()
+        return when (s) {
+            0 -> Pair(-(a - hw), a - hw)
+            1 -> Pair(a - hw, a + hw)
+            2 -> Pair(a + hw, 180f - a - hw)
+            3 -> Pair(180f - a - hw, 180f - a + hw)
+            4 -> Pair(180f - a + hw, 180f + a - hw)
+            5 -> Pair(180f + a - hw, 180f + a + hw)
+            6 -> Pair(180f + a + hw, 360f - a - hw)
+            else -> Pair(360f - a - hw, 360f - a + hw)
+        }
     }
 
     private fun actionsFor(s: Int): Set<Action> = when (s) {
@@ -120,10 +172,11 @@ class PadView(context: Context) : ControlView(context) {
         canvas.drawCircle(cx, cy, r, bgPaint)
         if (sector >= 0) {
             oval.set(cx - r, cy - r, cx + r, cy + r)
-            canvas.drawArc(oval, -(sector * 45f) - 22.5f, 45f, true, activePaint)
+            val (start, end) = sectorRange(sector)
+            canvas.drawArc(oval, -end, end - start, true, activePaint)
         }
         for (k in 0 until 8) {
-            val a = Math.toRadians(22.5 + 45.0 * k).toFloat()
+            val a = Math.toRadians(sectorRange(k).first.toDouble()).toFloat()
             canvas.drawLine(
                 cx + cos(a) * r * DEAD_ZONE, cy - sin(a) * r * DEAD_ZONE,
                 cx + cos(a) * r, cy - sin(a) * r, linePaint

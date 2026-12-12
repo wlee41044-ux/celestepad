@@ -80,6 +80,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
 
         pad = PadView(this).also { it.listener = this }
+        applyDiagonal()
         buttons = ButtonsView(this).also { it.listener = this }
         gear = GearView(this).also {
             it.onClick = { onGearClick() }
@@ -226,6 +227,11 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         clamp(gearLp)
     }
 
+    private fun applyDiagonal() {
+        pad.diagWidth = Prefs.diagWidth(prefs).toFloat()
+        pad.diagAngle = Prefs.diagAngle(prefs).toFloat()
+    }
+
     private fun applyOpacity() {
         val a = Prefs.opacity(prefs) / 100f
         pad.alpha = a
@@ -366,6 +372,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                 updateAll()
             }
             key == Prefs.OPACITY -> applyOpacity()
+            key == Prefs.DIAG_WIDTH || key == Prefs.DIAG_ANGLE -> applyDiagonal()
             key == null || (key in Prefs.POSITION_KEYS && !prefs.contains(key)) -> {
                 applyPositions()
                 updateAll()

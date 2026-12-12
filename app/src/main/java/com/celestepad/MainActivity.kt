@@ -34,6 +34,7 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var toggleButton: Button
     private val keyButtons = HashMap<Action, Button>()
+    private lateinit var preview: PadView
 
     private val permissionListener =
         Shizuku.OnRequestPermissionResultListener { _, _ -> runOnUiThread { refresh() } }
@@ -155,6 +156,39 @@ class MainActivity : Activity() {
             prefs.edit().putInt(Prefs.SIZE, v).apply()
         })
 
+        // 대각선
+        root.addView(header("대각선 범위"))
+        root.addView(TextView(this).apply {
+            text = "대각선 칸의 폭입니다. 넓히면 대각선이 잘 들어가고, 좁히면 위·아래·좌·우가 잘 들어갑니다. (기본 45°)"
+        })
+        root.addView(seek(10, 80, Prefs.diagWidth(prefs), "°") { v ->
+            prefs.edit().putInt(Prefs.DIAG_WIDTH, v).apply()
+            preview.diagWidth = v.toFloat()
+        })
+        root.addView(header("대각선 각도"))
+        root.addView(TextView(this).apply {
+            text = "가로축 기준 대각선 칸의 중심 각도입니다. 작게 하면 대각선이 가로 쪽으로, 크게 하면 세로 쪽으로 기웁니다. (기본 45°)"
+        })
+        root.addView(seek(20, 70, Prefs.diagAngle(prefs), "°") { v ->
+            prefs.edit().putInt(Prefs.DIAG_ANGLE, v).apply()
+            preview.diagAngle = v.toFloat()
+        })
+        root.addView(TextView(this).apply {
+            text = "미리보기 (눌러서 확인해 보세요)"
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        preview = PadView(this).apply {
+            diagWidth = Prefs.diagWidth(prefs).toFloat()
+            diagAngle = Prefs.diagAngle(prefs).toFloat()
+        }
+        root.addView(preview, LinearLayout.LayoutParams(dp(180), dp(180)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
+        root.addView(button("대각선 설정 기본값으로") {
+            prefs.edit().remove(Prefs.DIAG_WIDTH).remove(Prefs.DIAG_ANGLE).apply()
+            recreate()
+        })
+
         // 불투명도
         root.addView(header("불투명도"))
         root.addView(seek(10, 100, Prefs.opacity(prefs)) { v ->
@@ -186,7 +220,7 @@ class MainActivity : Activity() {
             text = "1. Shizuku 앱을 실행하고 권한을 허용하세요.\n" +
                 "2. 다른 앱 위에 표시 권한을 허용하세요.\n" +
                 "3. 컨트롤러를 시작한 뒤 게임으로 돌아가세요.\n\n" +
-                "• 왼쪽 패드: 8방향(45°씩). 손가락을 미끄러뜨려 방향을 바꿉니다.\n" +
+                "• 왼쪽 패드: 8방향(기본 45°씩, 대각선 범위·각도 조절 가능). 손가락을 미끄러뜨려 방향을 바꿉니다.\n" +
                 "• 오른쪽: 점프/대시/잡기/일시정지. 미끄러뜨려 버튼을 바꿀 수 있습니다.\n" +
                 "• 화면 위 ⚙: 누르면 위치 편집(끌어서 이동, ✓로 저장), 길게 누르면 숨기기/보이기."
             setPadding(0, dp(4), 0, 0)
@@ -208,13 +242,19 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
-    private fun seek(min: Int, maxValue: Int, value: Int, onChange: (Int) -> Unit): View {
+    private fun seek(
+        min: Int,
+        maxValue: Int,
+        value: Int,
+        unit: String = "%",
+        onChange: (Int) -> Unit,
+    ): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         val label = TextView(this).apply {
-            text = "$value%"
+            text = "$value$unit"
             minWidth = dp(56)
         }
         val bar = SeekBar(this).apply {
@@ -223,7 +263,7 @@ class MainActivity : Activity() {
             progress = value
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    label.text = "$progress%"
+                    label.text = "$progress$unit"
                     if (fromUser) onChange(progress)
                 }
 

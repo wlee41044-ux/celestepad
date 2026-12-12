@@ -24,6 +24,8 @@ object Prefs {
     const val SIZE = "size"
     const val OPACITY = "opacity"
     const val VIBRATE = "vibrate"
+    const val DIAG_WIDTH = "diag_width"
+    const val DIAG_ANGLE = "diag_angle"
 
     const val PAD_X = "pad_x"
     const val PAD_Y = "pad_y"
@@ -72,6 +74,12 @@ object Prefs {
     fun opacity(p: SharedPreferences): Int = p.getInt(OPACITY, 60)
 
     fun vibrate(p: SharedPreferences): Boolean = p.getBoolean(VIBRATE, true)
+
+    /** 대각선 칸의 폭(°) 10..80, 기본 45 */
+    fun diagWidth(p: SharedPreferences): Int = p.getInt(DIAG_WIDTH, 45)
+
+    /** 대각선 칸 중심의 각도(가로축 기준 °) 20..70, 기본 45 */
+    fun diagAngle(p: SharedPreferences): Int = p.getInt(DIAG_ANGLE, 45)
 
     fun keyName(code: Int): String = KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_")
 
