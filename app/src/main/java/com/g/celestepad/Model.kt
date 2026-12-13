@@ -7,15 +7,17 @@ import kotlin.random.Random
 
 /** 게임 동작(액션). 실제 키는 Prefs에서 정한 키로 바뀐다 */
 object Actions {
-    val LIST = listOf("up", "down", "left", "right", "jump", "dash", "grab", "pause", "talk")
+    val LIST = listOf("up", "down", "left", "right", "jump", "dash", "grab", "pause", "talk", "crouchdash")
     val DIRS = listOf("up", "down", "left", "right")
     val LABEL = mapOf(
         "up" to "위", "down" to "아래", "left" to "왼쪽", "right" to "오른쪽",
-        "jump" to "점프", "dash" to "대시", "grab" to "잡기", "pause" to "일시정지", "talk" to "대화"
+        "jump" to "점프", "dash" to "대시", "grab" to "잡기", "pause" to "일시정지", "talk" to "대화",
+        "crouchdash" to "웅크리기 대시"
     )
     val SHORT = mapOf(
         "up" to "↑", "down" to "↓", "left" to "←", "right" to "→",
-        "jump" to "점프", "dash" to "대시", "grab" to "잡기", "pause" to "II", "talk" to "대화"
+        "jump" to "점프", "dash" to "대시", "grab" to "잡기", "pause" to "II", "talk" to "대화",
+        "crouchdash" to "웅크대시"
     )
 
     // 셀레스트 키보드 기본값
@@ -23,7 +25,8 @@ object Actions {
         "up" to KeyEvent.KEYCODE_DPAD_UP, "down" to KeyEvent.KEYCODE_DPAD_DOWN,
         "left" to KeyEvent.KEYCODE_DPAD_LEFT, "right" to KeyEvent.KEYCODE_DPAD_RIGHT,
         "jump" to KeyEvent.KEYCODE_C, "dash" to KeyEvent.KEYCODE_X, "grab" to KeyEvent.KEYCODE_Z,
-        "pause" to KeyEvent.KEYCODE_ESCAPE, "talk" to KeyEvent.KEYCODE_X
+        "pause" to KeyEvent.KEYCODE_ESCAPE, "talk" to KeyEvent.KEYCODE_X,
+        "crouchdash" to KeyEvent.KEYCODE_V
     )
 
     // 셀레스트 패드 기본값
@@ -32,7 +35,8 @@ object Actions {
         "left" to KeyEvent.KEYCODE_DPAD_LEFT, "right" to KeyEvent.KEYCODE_DPAD_RIGHT,
         "jump" to KeyEvent.KEYCODE_BUTTON_A, "dash" to KeyEvent.KEYCODE_BUTTON_X,
         "grab" to KeyEvent.KEYCODE_BUTTON_R2, "pause" to KeyEvent.KEYCODE_BUTTON_START,
-        "talk" to KeyEvent.KEYCODE_BUTTON_B
+        "talk" to KeyEvent.KEYCODE_BUTTON_B,
+        "crouchdash" to KeyEvent.KEYCODE_BUTTON_R1
     )
 }
 
@@ -176,6 +180,8 @@ object Presets {
     )
 
     fun technique(): MutableList<Element> = standard().apply {
+        // 웅크리기 대시 (셀레스트 '웅크리기 대시' 키)
+        add(btn("웅크대시", listOf("crouchdash"), 0.70f, 0.86f, 56f, 0xFFF48FB1.toInt()))
         // 월바운스: 1번 누르면 위 대시, 2번 누르면 점프, 다시 위 대시...
         add(Element().apply {
             type = Element.TYPE_SEQ; label = "월바운스"; group = "R"

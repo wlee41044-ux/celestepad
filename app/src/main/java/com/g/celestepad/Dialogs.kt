@@ -63,6 +63,7 @@ private val padKeys get() = Prefs.KEY_OPTIONS.filter { it.first.startsWith("íŒ¨ë
 
 private fun actionColor(a: String) = when (a) {
     "jump" -> Colors.JUMP; "dash" -> Colors.DASH; "grab" -> Colors.GRAB; "pause" -> Colors.PAUSE
+    "crouchdash" -> 0xFFF48FB1.toInt()
     else -> 0xFF90A4AE.toInt()
 }
 

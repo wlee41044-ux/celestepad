@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -73,7 +74,7 @@ class EditorActivity : Activity() {
         setContentView(root)
 
         view.onSelect = { selBar.visibility = if (it != null) View.VISIBLE else View.GONE }
-        view.onDoubleTap = { openSettings() }
+        view.onTap = { openSettings() }
     }
 
     private fun gridText() = if (Prefs.grid) "격자 켬" else "격자 끔"
@@ -147,7 +148,11 @@ class EditorActivity : Activity() {
     }
 }
 
-/** 배치 편집 화면: 끌어서 이동, 두 손가락으로 크기, 두 번 탭하면 설정 */
+/**
+ * 배치 편집 화면: 한 번 탭하면 설정, 끌면 이동, 두 손가락으로 크기.
+ * 손가락이 조금이라도(터치 슬롭 이상) 움직이면 이동으로, 꾹 누르고 있으면(길게 누르기)
+ * 아무 창도 띄우지 않는다.
+ */
 @SuppressLint("ViewConstructor")
 class EditorView(ctx: Context, val els: MutableList<Element>) : View(ctx) {
     private val density = resources.displayMetrics.density
@@ -156,12 +161,16 @@ class EditorView(ctx: Context, val els: MutableList<Element>) : View(ctx) {
 
     var sel: Element? = null
     var onSelect: ((Element?) -> Unit)? = null
-    var onDoubleTap: (() -> Unit)? = null
+    var onTap: (() -> Unit)? = null
 
     private val loc = IntArray(2)
     private var dragging = false
     private var offX = 0f; private var offY = 0f
-    private var lastTap = 0L
+    private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
+    private var downX = 0f; private var downY = 0f
+    private var downTime = 0L
+    private var moved = false       // 슬롭 넘게 움직임 → 이동
+    private var multi = false       // 두 손가락 → 크기 조절
 
     private val gridPaint = Paint().apply { color = 0x22FFFFFF; strokeWidth = 1f }
     private val gridStrong = Paint().apply { color = 0x44FFFFFF; strokeWidth = 1f }
@@ -195,23 +204,29 @@ class EditorView(ctx: Context, val els: MutableList<Element>) : View(ctx) {
             MotionEvent.ACTION_DOWN -> {
                 val x = ev.x; val y = ev.y
                 val hit = els.asReversed().firstOrNull { hypot(x - cx(it), y - cy(it)) < r(it) * 1.1f }
-                val now = System.currentTimeMillis()
-                if (hit != null && hit === sel && now - lastTap < 300) onDoubleTap?.invoke()
-                lastTap = now
+                downX = x; downY = y; downTime = ev.eventTime
+                moved = false; multi = false
                 select(hit)
                 if (hit != null) { dragging = true; offX = cx(hit) - x; offY = cy(hit) - y }
             }
             MotionEvent.ACTION_MOVE -> {
                 val e = sel
-                if (dragging && e != null && !scale.isInProgress && ev.pointerCount == 1) {
+                if (!moved && hypot(ev.x - downX, ev.y - downY) > slop) moved = true
+                if (dragging && moved && e != null && !scale.isInProgress && ev.pointerCount == 1) {
                     var sx = ev.x + offX + loc[0]; var sy = ev.y + offY + loc[1]
                     if (Prefs.grid) { val g = 8f * density; sx = (sx / g).roundToInt() * g; sy = (sy / g).roundToInt() * g }
                     e.fx = (sx / sw).coerceIn(0f, 1f); e.fy = (sy / sh).coerceIn(0f, 1f)
                     invalidate()
                 }
             }
-            MotionEvent.ACTION_POINTER_DOWN -> dragging = false
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragging = false
+            MotionEvent.ACTION_POINTER_DOWN -> { dragging = false; multi = true }
+            MotionEvent.ACTION_UP -> {
+                // 짧게 한 번 누르고 뗐을 때만 설정 창 (이동·길게 누르기·두 손가락이면 안 띄움)
+                val quick = ev.eventTime - downTime < ViewConfiguration.getLongPressTimeout()
+                if (dragging && !moved && !multi && quick && sel != null) onTap?.invoke()
+                dragging = false
+            }
+            MotionEvent.ACTION_CANCEL -> dragging = false
         }
         return true
     }
@@ -261,7 +276,7 @@ class EditorView(ctx: Context, val els: MutableList<Element>) : View(ctx) {
         sel?.let { e ->
             c.drawCircle(cx(e), cy(e), r(e) + 4f * density, selPaint)
             val tag = when (e.group) { "L" -> "왼쪽 묶음"; "R" -> "오른쪽 묶음"; else -> "단독" }
-            c.drawText("${e.size.roundToInt()}dp · $tag · 두 번 탭: 설정", cx(e), cy(e) - r(e) - 10f * density, info)
+            c.drawText("${e.size.roundToInt()}dp · $tag · 탭: 설정", cx(e), cy(e) - r(e) - 10f * density, info)
         }
     }
 }
