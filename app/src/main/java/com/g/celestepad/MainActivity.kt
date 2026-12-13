@@ -14,6 +14,7 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -78,8 +79,27 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
         toggleBtn = button("컨트롤러 켜기") { toggle() }
+        CheckBox(this).apply {
+            text = "컨트롤러를 켜면 셀레스트도 자동 실행"; isChecked = Prefs.autoLaunch
+            setOnCheckedChangeListener { _, c -> Prefs.autoLaunch = c }
+        }.also { root.addView(it) }
         button("버튼 배치 편집") { startActivity(Intent(this, EditorActivity::class.java)) }
         note("게임 중에는 화면 위쪽 가운데 ⚙를 누르면 게임 위에서 바로 편집할 수 있어요.")
+
+        header("홈 화면 \"셀레스트\" 아이콘")
+        note("앱 목록에 생긴 '셀레스트' 아이콘을 누르면 컨트롤러를 켜고 아래 링크로 게임을 바로 실행해요. 홈 화면에 끌어다 두세요.")
+        val uriEdit = EditText(this).apply { setText(Prefs.launchUri); hint = "droiddeck://game/504230"; textSize = 14f }
+            .also { root.addView(it) }
+        val launchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }.also { root.addView(it) }
+        button("링크 저장", launchRow) { Prefs.launchUri = uriEdit.text.toString(); toast("저장했어요") }
+        button("지금 실행해 보기", launchRow) {
+            Prefs.launchUri = uriEdit.text.toString()
+            startActivity(Intent(this, LaunchActivity::class.java))
+        }
+        CheckBox(this).apply {
+            text = "실행할 때 컨트롤러도 같이 켜기"; isChecked = Prefs.launchWithPad
+            setOnCheckedChangeListener { _, c -> Prefs.launchWithPad = c }
+        }.also { root.addView(it) }
 
         header("동작 키 설정")
         note("버튼은 '점프', '대시' 같은 동작으로 만들어져 있어서, 여기서 키를 바꾸면 모든 버튼이 따라가요.")
@@ -184,7 +204,7 @@ class MainActivity : Activity() {
         } else {
             if (!Settings.canDrawOverlays(this)) { toast("'다른 앱 위에 표시' 권한이 필요해요"); return }
             if (!Injector.ready()) { toast("Shizuku 권한이 필요해요"); return }
-            startForegroundService(Intent(this, OverlayService::class.java))
+            startForegroundService(Intent(this, OverlayService::class.java).putExtra(OverlayService.EXTRA_LAUNCH, Prefs.autoLaunch))
         }
         root.postDelayed({ refresh() }, 400)
     }

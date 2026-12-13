@@ -71,6 +71,18 @@ object Prefs {
         get() = sp.getBoolean("grid", true)
         set(v) { sp.edit().putBoolean("grid", v).apply() }
 
+    // 홈 화면 "셀레스트" 아이콘이 여는 링크
+    var launchUri: String
+        get() = sp.getString("launchUri", null)?.takeIf { it.isNotBlank() } ?: "droiddeck://game/504230"
+        set(v) { sp.edit().putString("launchUri", v.trim()).apply() }
+    // 앱에서 "컨트롤러 켜기"를 누르면 게임도 같이 실행
+    var autoLaunch: Boolean
+        get() = sp.getBoolean("autoLaunch", true)
+        set(v) { sp.edit().putBoolean("autoLaunch", v).apply() }
+    var launchWithPad: Boolean
+        get() = sp.getBoolean("launchWithPad", true)
+        set(v) { sp.edit().putBoolean("launchWithPad", v).apply() }
+
     fun loadLayout(): MutableList<Element> {
         val s = sp.getString("layout", null) ?: return Presets.standard()
         return try { Element.listFromJson(s) } catch (_: Throwable) { Presets.standard() }

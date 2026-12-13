@@ -32,6 +32,7 @@ class OverlayService : Service() {
         const val ACTION_STOP = "stop"
         const val ACTION_RELOAD = "reload"
         const val ACTION_TOGGLE_HIDE = "toggle_hide"
+        const val EXTRA_LAUNCH = "launch_game"
 
         /** 가로 화면 기준 실제 화면 크기 */
         fun screenSize(c: Context): Pair<Int, Int> {
@@ -108,6 +109,8 @@ class OverlayService : Service() {
         Injector.onError = { toast("키 입력 실패: $it") }
         build()
         running = true
+        // 켜면서 게임도 실행하라고 했으면 셀레스트를 연다 (설정 다시 불러오기 때는 실행 안 함)
+        if (intent?.action != ACTION_RELOAD && intent?.getBooleanExtra(EXTRA_LAUNCH, false) == true) Launcher.openGame(this)
         return START_NOT_STICKY
     }
 
