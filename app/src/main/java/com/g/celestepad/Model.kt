@@ -76,6 +76,7 @@ class Element {
     var stepLabels = mutableListOf<String>()
     var resetMs = 1000                               // 이 시간 동안 안 누르면 1단계로
     var overrideDir = false                          // 누르는 동안 패드 방향 무시
+    var jumpHoldMs = 0                               // 점프 키 최대 누름 시간 (0 = 제한 없음, 하이퍼/버니합용)
     var deadzone = 15                                // 패드 중앙 무반응 영역 %
     var diag = 45                                    // 대각선 인식 각도
     var floating = false                             // 누른 곳이 패드 중심
@@ -93,7 +94,7 @@ class Element {
         put("toggle", toggle)
         put("steps", JSONArray().apply { steps.forEach { put(JSONArray(it)) } })
         put("stepLabels", JSONArray(stepLabels))
-        put("resetMs", resetMs); put("overrideDir", overrideDir)
+        put("resetMs", resetMs); put("overrideDir", overrideDir); put("jumpHoldMs", jumpHoldMs)
         put("deadzone", deadzone); put("diag", diag)
         put("floating", floating); put("fourWay", fourWay); put("stick", stick)
     }
@@ -125,6 +126,7 @@ class Element {
             if (st != null) for (i in 0 until st.length()) steps.add(strList(st.optJSONArray(i)))
             stepLabels = strList(o.optJSONArray("stepLabels"))
             resetMs = o.optInt("resetMs", 1000); overrideDir = o.optBoolean("overrideDir", false)
+            jumpHoldMs = o.optInt("jumpHoldMs", 0)
             deadzone = o.optInt("deadzone", 15); diag = o.optInt("diag", 45)
             floating = o.optBoolean("floating", false); fourWay = o.optBoolean("fourWay", false)
             stick = o.optBoolean("stick", true)

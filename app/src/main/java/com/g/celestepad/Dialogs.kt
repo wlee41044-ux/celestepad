@@ -246,6 +246,7 @@ object Dialogs {
                 }.also { root.addView(it) }
                 act.check(root, "토글: 한 번 누르면 계속 눌림, 다시 누르면 뗌", e.toggle) { e.toggle = it }
                 act.check(root, "누르는 동안 패드 방향 무시 (위대시처럼 정확한 방향용)", e.overrideDir) { e.overrideDir = it }
+                act.seek(root, "점프 최대 누름 시간 (0 = 제한 없음, 하이퍼·버니합용 짧은 점프)", 0, 300, e.jumpHoldMs, "ms") { e.jumpHoldMs = it }
             }
             Element.TYPE_SEQ -> {
                 act.section(root, "콤보 단계")
@@ -285,6 +286,7 @@ object Dialogs {
                 }.also { root.addView(it) }
                 act.seek(root, "이 시간 동안 안 누르면 1단계로", 200, 3000, e.resetMs, "ms") { e.resetMs = it }
                 act.check(root, "누르는 동안 패드 방향 무시 (월바운스처럼 정확한 방향용)", e.overrideDir) { e.overrideDir = it }
+                act.seek(root, "단계 속 점프 최대 누름 시간 (0 = 제한 없음)", 0, 300, e.jumpHoldMs, "ms") { e.jumpHoldMs = it }
             }
             Element.TYPE_DPAD -> {
                 act.section(root, "방향패드 세부 조정")

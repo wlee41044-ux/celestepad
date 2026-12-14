@@ -59,6 +59,10 @@ class GroupView(
     private val items = elements.map { Item(it) }
     private val bind = HashMap<Int, Item?>()
 
+    /** 한 번 누를 때 실제로 누르고 있는 키 (점프 시간 제한으로 먼저 뗄 수 있음) */
+    private class Press(val codes: MutableList<Int>)
+    private val held = HashMap<Any, Press>()
+
     override fun onMeasure(wm: Int, hm: Int) = setMeasuredDimension(w, h)
 
     // ── 터치 통과 ─────────────────────────────
@@ -139,12 +143,21 @@ class GroupView(
     // ── 버튼 / 콤보 ─────────────────────────────
 
     private fun down(owner: Any, it: Item, codes: List<Int>) {
+        held.remove(owner)?.let { old -> for (c in old.codes.asReversed()) Injector.release(c); old.codes.clear() }
         if (it.e.overrideDir) Injector.setSuppress(owner, allDirCodes - codes.toSet())
+        val p = Press(codes.toMutableList())
+        held[owner] = p
         for (c in codes) Injector.press(c)
+        // 점프 최대 누름 시간: 손가락을 계속 대고 있어도 점프 키는 이 시간 뒤에 뗀다
+        val jump = Prefs.actionKey("jump")
+        if (it.e.jumpHoldMs > 0 && jump in codes) {
+            postDelayed({ if (p.codes.remove(jump)) Injector.release(jump) }, it.e.jumpHoldMs.toLong())
+        }
     }
 
-    private fun up(owner: Any, it: Item, codes: List<Int>) {
-        for (c in codes.asReversed()) Injector.release(c)
+    private fun up(owner: Any, it: Item) {
+        val p = held.remove(owner)
+        if (p != null) { for (c in p.codes.asReversed()) Injector.release(c); p.codes.clear() }
         if (it.e.overrideDir) Injector.setSuppress(owner, null)
     }
 
@@ -153,14 +166,18 @@ class GroupView(
             Element.TYPE_BUTTON -> {
                 if (it.e.toggle) {
                     it.toggled = !it.toggled
-                    if (it.toggled) down(it, it, it.codes) else up(it, it, it.codes)
+                    if (it.toggled) down(it, it, it.codes) else up(it, it)
                 } else down(pid to it, it, it.codes)
             }
             Element.TYPE_SEQ -> {
                 if (it.stepCodes.isEmpty()) return
-                if (SystemClock.uptimeMillis() - it.lastUp > it.e.resetMs) it.step = 0
+                val now = SystemClock.uptimeMillis()
+                if (it.active == 0 && now - it.lastUp > it.e.resetMs) it.step = 0
                 val s = it.step.coerceIn(0, it.stepCodes.size - 1)
                 it.pressedStep[pid] = s
+                // 누르는 순간 바로 다음 단계로 넘긴다 (손가락을 떼기 전에 다시 눌러도 다음 단계가 나가게)
+                it.step = (s + 1) % it.stepCodes.size
+                it.lastUp = now
                 down(pid to it, it, it.stepCodes[s])
             }
         }
@@ -170,11 +187,10 @@ class GroupView(
 
     private fun releaseItem(it: Item, pid: Int) {
         when (it.e.type) {
-            Element.TYPE_BUTTON -> if (!it.e.toggle) up(pid to it, it, it.codes)
+            Element.TYPE_BUTTON -> if (!it.e.toggle) up(pid to it, it)
             Element.TYPE_SEQ -> {
-                val s = it.pressedStep.remove(pid) ?: return
-                up(pid to it, it, it.stepCodes[s])
-                it.step = (s + 1) % it.stepCodes.size
+                it.pressedStep.remove(pid) ?: return
+                up(pid to it, it)
                 it.lastUp = SystemClock.uptimeMillis()
             }
         }
@@ -266,6 +282,8 @@ class GroupView(
     /** 키를 보내지 않고 상태만 비운다 (Injector.releaseAll과 같이 씀) */
     fun reset() {
         bind.clear()
+        for (p in held.values) p.codes.clear()
+        held.clear()
         for (it in items) {
             it.mask = 0; it.dpadPointer = -1; it.active = 0; it.toggled = false
             it.pressedStep.clear(); it.step = 0

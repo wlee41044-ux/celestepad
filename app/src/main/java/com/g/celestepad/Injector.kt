@@ -35,6 +35,10 @@ object Injector {
     private val downTimes = HashMap<Int, Long>()
 
     var gamepadMode = false
+    /** 한 키의 눌림/뗌 상태를 최소 이만큼 유지한다. 게임이 한 프레임 안의 누름+뗌을 놓치지 않게 */
+    var minPressMs = 35
+    private val lastFlip = HashMap<Int, Long>()
+    private val pendingSync = HashSet<Int>()
     var onError: ((String) -> Unit)? = null
     private var errorShown = false
 
@@ -84,8 +88,15 @@ object Injector {
 
     private fun sync(c: Int) {
         val w = wanted(c)
-        if (w && c !in phys) { phys.add(c); send(c, true) }
-        else if (!w && c in phys) { phys.remove(c); send(c, false) }
+        if (w == (c in phys)) return
+        // 직전 변화 후 너무 빨리 바뀌면 남은 시간만큼 미뤘다가 다시 맞춘다
+        val since = SystemClock.uptimeMillis() - (lastFlip[c] ?: 0L)
+        if (minPressMs > 0 && since < minPressMs) {
+            if (pendingSync.add(c)) main.postDelayed({ pendingSync.remove(c); sync(c) }, minPressMs - since)
+            return
+        }
+        lastFlip[c] = SystemClock.uptimeMillis()
+        if (w) { phys.add(c); send(c, true) } else { phys.remove(c); send(c, false) }
     }
 
     private fun send(code: Int, down: Boolean) {

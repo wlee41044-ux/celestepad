@@ -140,6 +140,7 @@ class OverlayService : Service() {
         updateNotification()
         hapticOn = Prefs.haptic
         Injector.gamepadMode = Prefs.gamepad
+        Injector.minPressMs = Prefs.minPressMs
 
         val (sw, sh) = screenSize(this)
         val density = resources.displayMetrics.density

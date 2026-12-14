@@ -141,6 +141,7 @@ class MainActivity : Activity() {
         check("누를 때 진동", Prefs.haptic) { Prefs.haptic = it }
         check("버튼에 키 이름 작게 표시", Prefs.showKeys) { Prefs.showKeys = it }
         check("버튼 사이 손가락 미끄러뜨리기 (같은 묶음 안)", Prefs.slide) { Prefs.slide = it }
+        seek("키 최소 입력 시간 (연타가 씹히면 올리기)", 0, 100, Prefs.minPressMs, "ms") { Prefs.minPressMs = it }
 
         header("사용법")
         TextView(this).apply {
@@ -148,7 +149,7 @@ class MainActivity : Activity() {
             text = """
                 1. Shizuku를 켜고 위 두 권한을 허용
                 2. '컨트롤러 켜기' 후 드로이드덱에서 셀레스트 실행 (드로이드덱 터치 컨트롤은 끄기)
-                3. 화면 위 ⚙: 누르면 배치 편집, 길게 누르면 숨기기/보이기
+                3. 화면 위 ⚙: 누르면 배치 편집, 길게 누르면 숨기기·끄기 메뉴 (숨긴 동안 ◎ 누르면 다시 표시)
                 4. 편집 화면: 끌어서 이동, 두 손가락으로 크기, 한 번 탭하면 세부 설정 (꾹 누르거나 끌면 안 뜸)
                 5. ＋ 추가에서 동작 버튼, 키보드 키, 콤보(월바운스 등)를 고를 수 있어요
                 6. 콤보 버튼은 누를 때마다 다음 단계로 넘어가요 (월바운스: 위대시 → 점프)

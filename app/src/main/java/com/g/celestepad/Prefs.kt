@@ -67,6 +67,10 @@ object Prefs {
     var slide: Boolean
         get() = sp.getBoolean("slide", true)
         set(v) { sp.edit().putBoolean("slide", v).apply() }
+    // 키를 누른 상태/뗀 상태를 최소 이만큼 유지 (너무 빠른 연타가 게임에서 씹히지 않게)
+    var minPressMs: Int
+        get() = sp.getInt("minPressMs", 35)
+        set(v) { sp.edit().putInt("minPressMs", v).apply() }
     var grid: Boolean
         get() = sp.getBoolean("grid", true)
         set(v) { sp.edit().putBoolean("grid", v).apply() }
