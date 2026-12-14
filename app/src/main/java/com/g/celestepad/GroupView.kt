@@ -199,26 +199,7 @@ class GroupView(
 
     // ── 방향패드 ─────────────────────────────
 
-    private fun angDist(a: Double, b: Double): Double { val d = abs(a - b) % 360.0; return if (d > 180) 360 - d else d }
-
-    private fun dirMask(it: Item, dx: Float, dy: Float): Int {
-        if (hypot(dx, dy) < it.r * it.e.deadzone / 100f) return 0
-        val a = (Math.toDegrees(atan2(-dy, dx).toDouble()) + 360.0) % 360.0
-        val R = Render.R; val U = Render.U; val L = Render.L; val D = Render.D
-        if (!it.e.fourWay) {
-            val half = it.e.diag / 2.0
-            if (angDist(a, 45.0) <= half) return R or U
-            if (angDist(a, 135.0) <= half) return U or L
-            if (angDist(a, 225.0) <= half) return L or D
-            if (angDist(a, 315.0) <= half) return D or R
-        }
-        return when {
-            angDist(a, 0.0) <= 45 -> R
-            angDist(a, 90.0) <= 45 -> U
-            angDist(a, 180.0) <= 45 -> L
-            else -> D
-        }
-    }
+    private fun dirMask(it: Item, dx: Float, dy: Float): Int = it.e.dirMask(dx, dy, it.r)
 
     private fun setMask(it: Item, m: Int) {
         if (m == it.mask) return

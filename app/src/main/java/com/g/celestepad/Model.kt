@@ -78,10 +78,34 @@ class Element {
     var overrideDir = false                          // 누르는 동안 패드 방향 무시
     var jumpHoldMs = 0                               // 점프 키 최대 누름 시간 (0 = 제한 없음, 하이퍼/버니합용)
     var deadzone = 15                                // 패드 중앙 무반응 영역 %
-    var diag = 45                                    // 대각선 인식 각도
+    var diag = 45                                    // 대각선 인식 각도 (예전 설정, 4방향 공통값)
+    var diags = intArrayOf(45, 45, 45, 45)           // 대각선별 인식 각도: ↗ ↖ ↙ ↘
     var floating = false                             // 누른 곳이 패드 중심
     var fourWay = false                              // 4방향만
     var stick = true                                 // 조이스틱 모양 (손잡이가 손가락을 따라감)
+
+    /**
+     * 패드 중심에서 (dx, dy)만큼 떨어진 곳이 어느 방향인지 (Render.U/D/L/R 조합, 0 = 무반응).
+     * 플레이 화면과 설정 미리보기가 같은 판정을 쓴다.
+     */
+    fun dirMask(dx: Float, dy: Float, r: Float): Int {
+        if (Math.hypot(dx.toDouble(), dy.toDouble()) < r * deadzone / 100.0) return 0
+        val a = (Math.toDegrees(Math.atan2(-dy.toDouble(), dx.toDouble())) + 360.0) % 360.0
+        fun dist(b: Double): Double { val d = Math.abs(a - b) % 360.0; return if (d > 180) 360 - d else d }
+        val R = Render.R; val U = Render.U; val L = Render.L; val D = Render.D
+        if (!fourWay) {
+            if (dist(45.0) <= diags[0] / 2.0) return R or U
+            if (dist(135.0) <= diags[1] / 2.0) return U or L
+            if (dist(225.0) <= diags[2] / 2.0) return L or D
+            if (dist(315.0) <= diags[3] / 2.0) return D or R
+        }
+        return when {
+            dist(0.0) <= 45 -> R
+            dist(90.0) <= 45 -> U
+            dist(180.0) <= 45 -> L
+            else -> D
+        }
+    }
 
     fun stepLabel(i: Int): String =
         stepLabels.getOrNull(i)?.takeIf { it.isNotBlank() } ?: Tokens.join(steps.getOrNull(i) ?: emptyList())
@@ -96,6 +120,7 @@ class Element {
         put("stepLabels", JSONArray(stepLabels))
         put("resetMs", resetMs); put("overrideDir", overrideDir); put("jumpHoldMs", jumpHoldMs)
         put("deadzone", deadzone); put("diag", diag)
+        put("diags", JSONArray().apply { diags.forEach { put(it) } })
         put("floating", floating); put("fourWay", fourWay); put("stick", stick)
     }
 
@@ -128,6 +153,8 @@ class Element {
             resetMs = o.optInt("resetMs", 1000); overrideDir = o.optBoolean("overrideDir", false)
             jumpHoldMs = o.optInt("jumpHoldMs", 0)
             deadzone = o.optInt("deadzone", 15); diag = o.optInt("diag", 45)
+            val da = o.optJSONArray("diags")
+            diags = IntArray(4) { i -> da?.optInt(i, diag) ?: diag }
             floating = o.optBoolean("floating", false); fourWay = o.optBoolean("fourWay", false)
             stick = o.optBoolean("stick", true)
         }

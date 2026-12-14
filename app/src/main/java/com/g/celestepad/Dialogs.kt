@@ -175,9 +175,9 @@ object Dialogs {
             .setNegativeButton("취소", null).show()
     }
 
-    private fun Context.seek(parent: LinearLayout, label: String, min: Int, max: Int, value: Int, unit: String, set: (Int) -> Unit) {
+    private fun Context.seek(parent: LinearLayout, label: String, min: Int, max: Int, value: Int, unit: String, set: (Int) -> Unit): SeekBar {
         val tv = TextView(this).apply { text = "$label: $value$unit" }.also { parent.addView(it) }
-        SeekBar(this).apply {
+        return SeekBar(this).apply {
             this.max = max - min; progress = (value - min).coerceIn(0, max - min)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) { tv.text = "$label: ${p + min}$unit"; set(p + min) }
@@ -290,12 +290,26 @@ object Dialogs {
             }
             Element.TYPE_DPAD -> {
                 act.section(root, "방향패드 세부 조정")
-                act.seek(root, "가운데 무반응 영역", 0, 60, e.deadzone, "%") { e.deadzone = it }
-                act.seek(root, "대각선 인식 각도", 10, 80, e.diag, "°") { e.diag = it }
-                act.note(root, "대각선 각도가 클수록 대각선이 잘 들어가고, 작을수록 상하좌우가 잘 들어가요. 기본 45°")
+                act.note(root, "아래 그림이 판정 범위예요. 그림을 손가락으로 눌러 보면 어느 방향으로 인식되는지 보여요.")
+                val preview = ZonePreview(act, e)
+                root.addView(preview, LinearLayout.LayoutParams(act.dp(220), act.dp(220)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL; topMargin = act.dp(6); bottomMargin = act.dp(6)
+                })
+                act.seek(root, "가운데 무반응 영역", 0, 60, e.deadzone, "%") { e.deadzone = it; preview.invalidate() }
+                val names = listOf("↗ 오른쪽 위", "↖ 왼쪽 위", "↙ 왼쪽 아래", "↘ 오른쪽 아래")
+                val bars = mutableListOf<SeekBar>()
+                act.seek(root, "대각선 4개 한 번에", 10, 80, e.diags[0], "°") { v ->
+                    e.diag = v
+                    bars.forEach { b -> b.progress = v - 10 }
+                    preview.invalidate()
+                }
+                names.forEachIndexed { i, n ->
+                    bars += act.seek(root, "$n 대각선 각도", 10, 80, e.diags[i], "°") { e.diags[i] = it; preview.invalidate() }
+                }
+                act.note(root, "대각선 각도가 클수록 그 대각선이 잘 들어가고, 작을수록 옆의 상하좌우가 잘 들어가요. 기본 45°")
                 act.check(root, "조이스틱 모양 (손잡이가 손가락을 따라 움직임)", e.stick) { e.stick = it }
                 act.check(root, "플로팅: 처음 누른 곳에 조이스틱이 나타남", e.floating) { e.floating = it }
-                act.check(root, "4방향만 (대각선 없음)", e.fourWay) { e.fourWay = it }
+                act.check(root, "4방향만 (대각선 없음)", e.fourWay) { e.fourWay = it; preview.invalidate() }
             }
         }
 
