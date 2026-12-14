@@ -102,6 +102,13 @@ object Dialogs {
                     overrideDir = true; color = Colors.DASH; size = 58f
                 })
             },
+            act.chip("낮은 점프\n짧게만 눌리는 점프", 0xFF2F6B8D.toInt()) {
+                // 손가락을 오래 대도 점프 키는 정해진 시간 뒤에 떼져서 항상 낮게 뜬다. 높이는 세부 설정에서 조정
+                pick(Element().apply {
+                    type = Element.TYPE_BUTTON; label = "낮은점프"; keys = mutableListOf("jump")
+                    jumpHoldMs = 60; color = Colors.JUMP; size = 58f
+                }, open = true)
+            },
             act.chip("동시 누르기\n직접 고르기", 0xFF37474F.toInt()) {
                 dlg?.dismiss()
                 multi(act, "동시에 누를 키 고르기", emptyList()) { ks ->
@@ -217,8 +224,20 @@ object Dialogs {
             }
         }.also { root.addView(it) }
         act.note(root, "같은 묶음 안에서는 손가락을 떼지 않고 다른 버튼으로 미끄러뜨릴 수 있어요.")
+        act.check(root, "겹칠 때 우선: 다른 버튼과 겹친 자리를 누르면 이 버튼만 눌림", e.priority) { e.priority = it }
 
         if (e.type != Element.TYPE_DPAD) {
+            act.section(root, "모양")
+            Spinner(act).apply {
+                adapter = ArrayAdapter(act, android.R.layout.simple_spinner_dropdown_item, Element.SHAPE_NAMES)
+                setSelection(Element.SHAPES.indexOf(e.shape).coerceAtLeast(0))
+                onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) { e.shape = Element.SHAPES[pos] }
+                    override fun onNothingSelected(p: AdapterView<*>?) {}
+                }
+            }.also { root.addView(it) }
+            act.note(root, "반원은 볼록한 쪽을 고를 수 있어요. 버튼 두 개를 반원으로 맞붙이면 한 원처럼 쓸 수 있어요.")
+
             act.section(root, "색")
             val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }.also { root.addView(it) }
             val swatches = mutableListOf<View>()

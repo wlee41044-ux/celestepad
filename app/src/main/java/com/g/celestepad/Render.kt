@@ -90,23 +90,47 @@ object Render {
         c.drawCircle(kx, ky, r * 0.38f, ring)
     }
 
+    private val oval = android.graphics.RectF()
+
     fun button(c: Canvas, label: String, sub: String?, cx: Float, cy: Float, r: Float,
-               color: Int, pressed: Boolean, density: Float) {
+               color: Int, pressed: Boolean, density: Float, shape: String = Element.SHAPE_CIRCLE) {
         fill.color = if (pressed) color else 0x66000000
-        c.drawCircle(cx, cy, r, fill)
         ring.strokeWidth = 2f * density
         ring.color = if (pressed) 0xFFFFFFFF.toInt() else (color and 0x00FFFFFF) or 0xCC000000.toInt()
-        c.drawCircle(cx, cy, r, ring)
+        val half = shape != Element.SHAPE_CIRCLE
+        if (!half) {
+            c.drawCircle(cx, cy, r, fill)
+            c.drawCircle(cx, cy, r, ring)
+        } else {
+            // 반원: 원래 원의 중심(평평한 변의 가운데)에서 볼록한 쪽 절반
+            val (ox, oy) = Element.halfOffset(shape, r)
+            val ccx = cx + ox; val ccy = cy + oy
+            oval.set(ccx - r, ccy - r, ccx + r, ccy + r)
+            val start = when (shape) {
+                Element.SHAPE_HALF_UP -> 180f
+                Element.SHAPE_HALF_DOWN -> 0f
+                Element.SHAPE_HALF_LEFT -> 90f
+                else -> 270f
+            }
+            path.reset(); path.addArc(oval, start, 180f); path.close()
+            c.drawPath(path, fill)
+            c.drawPath(path, ring)
+        }
 
+        // 반원은 글자 자리가 좁다 (위/아래 볼록은 높이가, 왼/오른쪽 볼록은 너비가 반)
+        val tall = shape == Element.SHAPE_HALF_LEFT || shape == Element.SHAPE_HALF_RIGHT
+        val boxW = if (tall) r else 2f * r
+        val scale = if (half) 0.75f else 1f
         text.color = if (pressed) 0xFF1A1A2E.toInt() else 0xFFFFFFFF.toInt()
-        text.textSize = (r * 0.5f).coerceAtMost(r * 2f / (label.length.coerceAtLeast(2) * 0.6f))
+        text.textSize = (r * 0.5f * scale).coerceAtMost(boxW / (label.length.coerceAtLeast(2) * 0.6f))
         val hasSub = !sub.isNullOrEmpty() && r > 22f * density
-        val ty = if (hasSub) cy + text.textSize * 0.15f else cy + text.textSize * 0.35f
+        val ty = if (hasSub) cy + text.textSize * 0.15f - (if (half && !tall) r * 0.08f else 0f) else cy + text.textSize * 0.35f
         c.drawText(label, cx, ty, text)
         if (hasSub) {
             small.color = if (pressed) 0xCC1A1A2E.toInt() else 0xCCFFFFFF.toInt()
-            small.textSize = r * 0.28f
-            c.drawText(sub!!, cx, cy + r * 0.58f, small)
+            small.textSize = r * 0.28f * scale
+            val sy = if (half && !tall) cy + r * 0.32f else cy + r * 0.58f
+            c.drawText(sub!!, cx, sy, small)
         }
     }
 
@@ -116,8 +140,8 @@ object Render {
             Element.TYPE_DPAD ->
                 if (e.stick) stick(c, e, cx, cy, r, 0, cx, cy, false, density)
                 else dpad(c, e, cx, cy, r, 0, cx, cy, false, density)
-            Element.TYPE_SEQ -> button(c, e.label, "▶ " + e.stepLabel(0), cx, cy, r, e.color, false, density)
-            else -> button(c, e.label, if (Prefs.showKeys) Tokens.join(e.keys) else null, cx, cy, r, e.color, false, density)
+            Element.TYPE_SEQ -> button(c, e.label, "▶ " + e.stepLabel(0), cx, cy, r, e.color, false, density, e.shape)
+            else -> button(c, e.label, if (Prefs.showKeys) Tokens.join(e.keys) else null, cx, cy, r, e.color, false, density, e.shape)
         }
     }
 }

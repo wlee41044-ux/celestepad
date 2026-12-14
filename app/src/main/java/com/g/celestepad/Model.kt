@@ -76,6 +76,8 @@ class Element {
     var stepLabels = mutableListOf<String>()
     var resetMs = 1000                               // 이 시간 동안 안 누르면 1단계로
     var overrideDir = false                          // 누르는 동안 패드 방향 무시
+    var shape = SHAPE_CIRCLE                         // 버튼 모양: 원 / 반원(볼록한 쪽 방향)
+    var priority = false                             // 다른 버튼과 겹친 자리를 누르면 이 버튼만 눌림
     var jumpHoldMs = 0                               // 점프 키 최대 누름 시간 (0 = 제한 없음, 하이퍼/버니합용)
     var deadzone = 15                                // 패드 중앙 무반응 영역 %
     var diag = 45                                    // 대각선 인식 각도 (예전 설정, 4방향 공통값)
@@ -90,6 +92,20 @@ class Element {
     var floating = false                             // 누른 곳이 패드 중심
     var fourWay = false                              // 4방향만
     var stick = true                                 // 조이스틱 모양 (손잡이가 손가락을 따라감)
+
+    val isHalf get() = type != TYPE_DPAD && shape != SHAPE_CIRCLE
+
+    /** 버튼 위치에서 (dx, dy) 떨어진 곳이 버튼 안인지. 안이면 거리 비율(작을수록 가까움), 밖이면 null */
+    fun hitDist(dx: Float, dy: Float, r: Float, tol: Float): Float? {
+        if (!isHalf) { val d = Math.hypot(dx.toDouble(), dy.toDouble()).toFloat() / r; return if (d < tol) d else null }
+        val (ox, oy) = halfOffset(shape, r)
+        val px = dx - ox; val py = dy - oy
+        // 평평한 변에서 볼록한 쪽으로 잰 높이
+        val v = when (shape) { SHAPE_HALF_UP -> -py; SHAPE_HALF_DOWN -> py; SHAPE_HALF_LEFT -> -px; else -> px }
+        if (v < -r * (tol - 1f)) return null
+        if (Math.hypot(px.toDouble(), py.toDouble()) >= r * tol) return null
+        return Math.hypot(dx.toDouble(), dy.toDouble()).toFloat() / r
+    }
 
     /**
      * 패드 중심에서 (dx, dy)만큼 떨어진 곳이 어느 방향인지 (Render.U/D/L/R 조합, 0 = 무반응).
@@ -129,6 +145,7 @@ class Element {
         put("steps", JSONArray().apply { steps.forEach { put(JSONArray(it)) } })
         put("stepLabels", JSONArray(stepLabels))
         put("resetMs", resetMs); put("overrideDir", overrideDir); put("jumpHoldMs", jumpHoldMs)
+        put("priority", priority); put("shape", shape)
         put("deadzone", deadzone); put("diag", diag)
         put("diagSides", JSONArray().apply { diagSides.forEach { put(it) } })
         put("floating", floating); put("fourWay", fourWay); put("stick", stick)
@@ -140,6 +157,23 @@ class Element {
         const val TYPE_DPAD = "dpad"
         const val TYPE_BUTTON = "button"
         const val TYPE_SEQ = "seq"
+
+        const val SHAPE_CIRCLE = "circle"
+        const val SHAPE_HALF_UP = "half_up"       // 위로 볼록 (평평한 쪽이 아래)
+        const val SHAPE_HALF_DOWN = "half_down"
+        const val SHAPE_HALF_LEFT = "half_left"
+        const val SHAPE_HALF_RIGHT = "half_right"
+        val SHAPES = listOf(SHAPE_CIRCLE, SHAPE_HALF_UP, SHAPE_HALF_DOWN, SHAPE_HALF_LEFT, SHAPE_HALF_RIGHT)
+        val SHAPE_NAMES = listOf("원", "반원 (위로 볼록)", "반원 (아래로 볼록)", "반원 (왼쪽으로 볼록)", "반원 (오른쪽으로 볼록)")
+
+        /** 반원일 때 원래 원의 중심(평평한 변의 가운데)이 버튼 위치에서 떨어진 정도. 반원이 위치 한가운데 오게 r/2만큼 민다 */
+        fun halfOffset(shape: String, r: Float): Pair<Float, Float> = when (shape) {
+            SHAPE_HALF_UP -> 0f to r / 2
+            SHAPE_HALF_DOWN -> 0f to -r / 2
+            SHAPE_HALF_LEFT -> r / 2 to 0f
+            SHAPE_HALF_RIGHT -> -r / 2 to 0f
+            else -> 0f to 0f
+        }
 
         fun newId() = "e" + System.nanoTime().toString(36) + Random.nextInt(1000)
 
@@ -162,6 +196,8 @@ class Element {
             stepLabels = strList(o.optJSONArray("stepLabels"))
             resetMs = o.optInt("resetMs", 1000); overrideDir = o.optBoolean("overrideDir", false)
             jumpHoldMs = o.optInt("jumpHoldMs", 0)
+            priority = o.optBoolean("priority", false)
+            shape = o.optString("shape", SHAPE_CIRCLE)
             deadzone = o.optInt("deadzone", 15); diag = o.optInt("diag", 45)
             val ds = o.optJSONArray("diagSides")
             if (ds != null && ds.length() >= 8) diagSides = IntArray(8) { ds.optInt(it, diag / 2) }

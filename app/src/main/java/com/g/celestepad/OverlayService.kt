@@ -153,7 +153,8 @@ class OverlayService : Service() {
             val key = if (e.group.isBlank()) "solo:" + e.id else e.group
             byGroup.getOrPut(key) { mutableListOf() }.add(e)
         }
-        for (list in byGroup.values) {
+        // '우선' 버튼이 든 창을 나중에 붙여 위에 오게 한다 (다른 묶음과 겹쳐도 우선 버튼이 터치를 받음)
+        for (list in byGroup.values.sortedBy { l -> if (l.any { it.priority }) 1 else 0 }) {
             var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE
             var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
             for (e in list) {

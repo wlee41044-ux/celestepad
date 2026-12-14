@@ -76,17 +76,32 @@ class GroupView(
         for (it in items) {
             val limit = if (it.e.type == Element.TYPE_DPAD) 1.1f else 1.15f
             val rr = it.r * limit
+            // 반원이면 원래 원의 중심에서 그린 뒤 볼록한 쪽 절반만 남긴다
+            val (ox, oy) = Element.halfOffset(if (it.e.isHalf) it.e.shape else Element.SHAPE_CIRCLE, it.r)
+            val ccx = it.cx + ox; val ccy = it.cy + oy
+            val one = Region()
             // 원을 가로 띠로 잘라 근사
             val n = 12
             for (k in 0 until n) {
                 val y0 = -rr + 2 * rr * k / n; val y1 = -rr + 2 * rr * (k + 1) / n
                 val ym = if (abs(y0) < abs(y1)) y0 else y1
                 val hw = kotlin.math.sqrt((rr * rr - ym * ym).coerceAtLeast(0f)).coerceAtLeast(rr * 0.3f)
-                reg.op(
-                    (it.cx - hw).toInt(), (it.cy + y0).toInt(), (it.cx + hw).toInt() + 1, (it.cy + y1).toInt() + 1,
+                one.op(
+                    (ccx - hw).toInt(), (ccy + y0).toInt(), (ccx + hw).toInt() + 1, (ccy + y1).toInt() + 1,
                     Region.Op.UNION
                 )
             }
+            if (it.e.isHalf) {
+                val m = rr - it.r  // 평평한 변 바깥으로 주는 여유
+                val big = 100000
+                when (it.e.shape) {
+                    Element.SHAPE_HALF_UP -> one.op(-big, -big, big, (ccy + m).toInt(), Region.Op.INTERSECT)
+                    Element.SHAPE_HALF_DOWN -> one.op(-big, (ccy - m).toInt(), big, big, Region.Op.INTERSECT)
+                    Element.SHAPE_HALF_LEFT -> one.op(-big, -big, (ccx + m).toInt(), big, Region.Op.INTERSECT)
+                    else -> one.op((ccx - m).toInt(), -big, big, big, Region.Op.INTERSECT)
+                }
+            }
+            reg.op(one, Region.Op.UNION)
         }
         return reg
     }
@@ -133,9 +148,13 @@ class GroupView(
         var best: Item? = null; var bestD = Float.MAX_VALUE
         for (it in items) {
             if (it.e.type == Element.TYPE_DPAD && !withDpad) continue
-            val d = hypot(x - it.cx, y - it.cy) / it.r
             val limit = if (it.e.type == Element.TYPE_DPAD) 1.1f else 1.15f
-            if (d < limit && d < bestD) { best = it; bestD = d }
+            val d = it.e.hitDist(x - it.cx, y - it.cy, it.r, limit) ?: continue
+            // 겹친 자리면 '우선' 버튼이 이긴다. 둘 다 같으면 가까운 쪽
+            val better = best == null ||
+                (it.e.priority && !best.e.priority) ||
+                (it.e.priority == best.e.priority && d < bestD)
+            if (better) { best = it; bestD = d }
         }
         return best
     }
@@ -286,13 +305,13 @@ class GroupView(
             Element.TYPE_SEQ -> {
                 val idle = SystemClock.uptimeMillis() - it.lastUp > it.e.resetMs
                 val next = if (idle) 0 else it.step
-                Render.button(c, it.e.label, "▶ " + it.e.stepLabel(next), it.cx, it.cy, it.r, it.e.color, it.active > 0, density)
+                Render.button(c, it.e.label, "▶ " + it.e.stepLabel(next), it.cx, it.cy, it.r, it.e.color, it.active > 0, density, it.e.shape)
                 // 1단계로 되돌아갈 때 표시가 바뀌도록 다시 그리기 예약
                 if (!idle && it.active == 0) postInvalidateDelayed(it.e.resetMs.toLong())
             }
             else -> Render.button(
                 c, it.e.label, if (Prefs.showKeys) Tokens.join(it.e.keys) else null,
-                it.cx, it.cy, it.r, it.e.color, it.active > 0 || it.toggled, density
+                it.cx, it.cy, it.r, it.e.color, it.active > 0 || it.toggled, density, it.e.shape
             )
         }
     }
