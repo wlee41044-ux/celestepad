@@ -79,7 +79,14 @@ class Element {
     var jumpHoldMs = 0                               // 점프 키 최대 누름 시간 (0 = 제한 없음, 하이퍼/버니합용)
     var deadzone = 15                                // 패드 중앙 무반응 영역 %
     var diag = 45                                    // 대각선 인식 각도 (예전 설정, 4방향 공통값)
-    var diags = intArrayOf(45, 45, 45, 45)           // 대각선별 인식 각도: ↗ ↖ ↙ ↘
+    /**
+     * 대각선별로 양쪽 경계를 따로 정한다. 대각선 i(↗ ↖ ↙ ↘)마다
+     * [2i] = 반시계 쪽(↗이면 위쪽)으로 넓힌 각도, [2i+1] = 시계 쪽(↗이면 오른쪽)으로 넓힌 각도.
+     */
+    var diagSides = IntArray(8) { 22 }
+
+    fun diagWidth(i: Int) = diagSides[2 * i] + diagSides[2 * i + 1]
+    fun setDiagWidth(i: Int, w: Int) { diagSides[2 * i] = w / 2; diagSides[2 * i + 1] = w - w / 2 }
     var floating = false                             // 누른 곳이 패드 중심
     var fourWay = false                              // 4방향만
     var stick = true                                 // 조이스틱 모양 (손잡이가 손가락을 따라감)
@@ -92,12 +99,15 @@ class Element {
         if (Math.hypot(dx.toDouble(), dy.toDouble()) < r * deadzone / 100.0) return 0
         val a = (Math.toDegrees(Math.atan2(-dy.toDouble(), dx.toDouble())) + 360.0) % 360.0
         fun dist(b: Double): Double { val d = Math.abs(a - b) % 360.0; return if (d > 180) 360 - d else d }
+        // b에서 반시계 방향으로 잰 차이 (-180..180)
+        fun signed(b: Double): Double { var d = (a - b) % 360.0; if (d > 180) d -= 360; if (d < -180) d += 360; return d }
         val R = Render.R; val U = Render.U; val L = Render.L; val D = Render.D
         if (!fourWay) {
-            if (dist(45.0) <= diags[0] / 2.0) return R or U
-            if (dist(135.0) <= diags[1] / 2.0) return U or L
-            if (dist(225.0) <= diags[2] / 2.0) return L or D
-            if (dist(315.0) <= diags[3] / 2.0) return D or R
+            val masks = intArrayOf(R or U, U or L, L or D, D or R)
+            for (i in 0..3) {
+                val d = signed(45.0 + 90.0 * i)
+                if (d <= diagSides[2 * i] && d >= -diagSides[2 * i + 1]) return masks[i]
+            }
         }
         return when {
             dist(0.0) <= 45 -> R
@@ -120,7 +130,7 @@ class Element {
         put("stepLabels", JSONArray(stepLabels))
         put("resetMs", resetMs); put("overrideDir", overrideDir); put("jumpHoldMs", jumpHoldMs)
         put("deadzone", deadzone); put("diag", diag)
-        put("diags", JSONArray().apply { diags.forEach { put(it) } })
+        put("diagSides", JSONArray().apply { diagSides.forEach { put(it) } })
         put("floating", floating); put("fourWay", fourWay); put("stick", stick)
     }
 
@@ -153,8 +163,13 @@ class Element {
             resetMs = o.optInt("resetMs", 1000); overrideDir = o.optBoolean("overrideDir", false)
             jumpHoldMs = o.optInt("jumpHoldMs", 0)
             deadzone = o.optInt("deadzone", 15); diag = o.optInt("diag", 45)
-            val da = o.optJSONArray("diags")
-            diags = IntArray(4) { i -> da?.optInt(i, diag) ?: diag }
+            val ds = o.optJSONArray("diagSides")
+            if (ds != null && ds.length() >= 8) diagSides = IntArray(8) { ds.optInt(it, diag / 2) }
+            else {
+                // 예전 설정: 대각선별 전체 각도(diags) 또는 공통 각도(diag)를 양쪽 반씩
+                val da = o.optJSONArray("diags")
+                for (i in 0..3) setDiagWidth(i, da?.optInt(i, diag) ?: diag)
+            }
             floating = o.optBoolean("floating", false); fourWay = o.optBoolean("fourWay", false)
             stick = o.optBoolean("stick", true)
         }

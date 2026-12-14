@@ -297,16 +297,38 @@ object Dialogs {
                 })
                 act.seek(root, "가운데 무반응 영역", 0, 60, e.deadzone, "%") { e.deadzone = it; preview.invalidate() }
                 val names = listOf("↗ 오른쪽 위", "↖ 왼쪽 위", "↙ 왼쪽 아래", "↘ 오른쪽 아래")
-                val bars = mutableListOf<SeekBar>()
-                act.seek(root, "대각선 4개 한 번에", 10, 80, e.diags[0], "°") { v ->
+                // 대각선마다 [반시계 쪽, 시계 쪽] 이름
+                val sideNames = listOf("위쪽(↑)" to "오른쪽(→)", "왼쪽(←)" to "위쪽(↑)", "아래쪽(↓)" to "왼쪽(←)", "오른쪽(→)" to "아래쪽(↓)")
+                val totals = mutableListOf<SeekBar>()
+                act.seek(root, "대각선 4개 한 번에 (양쪽 같이)", 10, 80, e.diagWidth(0), "°") { v ->
                     e.diag = v
-                    bars.forEach { b -> b.progress = v - 10 }
+                    totals.forEach { b -> b.progress = v - 10 }
                     preview.invalidate()
                 }
+                act.note(root, "대각선 각도가 클수록 그 대각선이 잘 들어가고, 작을수록 옆의 상하좌우가 잘 들어가요. 기본 45° (양쪽 22°씩)")
                 names.forEachIndexed { i, n ->
-                    bars += act.seek(root, "$n 대각선 각도", 10, 80, e.diags[i], "°") { e.diags[i] = it; preview.invalidate() }
+                    act.section(root, "$n 대각선")
+                    var lock = false
+                    lateinit var total: SeekBar
+                    val sides = arrayOfNulls<SeekBar>(2)
+                    total = act.seek(root, "전체 각도 (양쪽 같이 늘리기)", 10, 80, e.diagWidth(i), "°") { v ->
+                        if (lock) return@seek
+                        e.setDiagWidth(i, v)
+                        lock = true
+                        sides[0]?.progress = e.diagSides[2 * i]; sides[1]?.progress = e.diagSides[2 * i + 1]
+                        lock = false
+                        preview.invalidate()
+                    }
+                    for (k in 0..1) {
+                        val side = if (k == 0) sideNames[i].first else sideNames[i].second
+                        sides[k] = act.seek(root, "$side 방향으로 넓히기", 0, 40, e.diagSides[2 * i + k], "°") { v ->
+                            e.diagSides[2 * i + k] = v
+                            if (!lock) { lock = true; total.progress = (e.diagWidth(i) - 10).coerceAtLeast(0); lock = false }
+                            preview.invalidate()
+                        }
+                    }
+                    totals += total
                 }
-                act.note(root, "대각선 각도가 클수록 그 대각선이 잘 들어가고, 작을수록 옆의 상하좌우가 잘 들어가요. 기본 45°")
                 act.check(root, "조이스틱 모양 (손잡이가 손가락을 따라 움직임)", e.stick) { e.stick = it }
                 act.check(root, "플로팅: 처음 누른 곳에 조이스틱이 나타남", e.floating) { e.floating = it }
                 act.check(root, "4방향만 (대각선 없음)", e.fourWay) { e.fourWay = it; preview.invalidate() }

@@ -62,7 +62,10 @@ class ZonePreview(ctx: Context, private val e: Element) : View(ctx) {
         // 대각선
         if (!e.fourWay) {
             val centers = doubleArrayOf(45.0, 135.0, 225.0, 315.0)
-            for (i in 0..3) arc(c, cx, cy, r, centers[i], e.diags[i].toDouble(), DIAG)
+            for (i in 0..3) {
+                val ccw = e.diagSides[2 * i]; val cw = e.diagSides[2 * i + 1]
+                arc(c, cx, cy, r, centers[i] + (ccw - cw) / 2.0, (ccw + cw).toDouble(), DIAG)
+            }
         }
         // 경계선
         line.strokeWidth = 1.5f * density; line.color = 0x88000000.toInt()
@@ -70,7 +73,7 @@ class ZonePreview(ctx: Context, private val e: Element) : View(ctx) {
         if (e.fourWay) bounds += listOf(45.0, 135.0, 225.0, 315.0)
         else {
             val centers = doubleArrayOf(45.0, 135.0, 225.0, 315.0)
-            for (i in 0..3) { bounds += centers[i] - e.diags[i] / 2.0; bounds += centers[i] + e.diags[i] / 2.0 }
+            for (i in 0..3) { bounds += centers[i] - e.diagSides[2 * i + 1]; bounds += centers[i] + e.diagSides[2 * i] }
         }
         for (b in bounds) {
             val rad = Math.toRadians(b)
