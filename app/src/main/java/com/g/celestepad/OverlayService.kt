@@ -186,7 +186,18 @@ class OverlayService : Service() {
         windows += hv; handle = hv
     }
 
+    /** 대시 키를 누르고 있는 버튼 수. 0보다 크면 조이스틱이 대시용 판정 범위를 쓴다 */
+    private var dashHolds = 0
+    val dashing get() = dashHolds > 0
+
+    fun dashChanged(delta: Int) {
+        val before = dashing
+        dashHolds = (dashHolds + delta).coerceAtLeast(0)
+        if (before != dashing) groups.forEach { it.refreshDpads() }
+    }
+
     private fun clearInput() {
+        dashHolds = 0
         groups.forEach { it.reset() }
         Injector.releaseAll()
     }

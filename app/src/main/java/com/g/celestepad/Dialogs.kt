@@ -109,7 +109,21 @@ object Dialogs {
                     jumpHoldMs = 60; color = Colors.JUMP; size = 58f
                 }, open = true)
             },
-            act.chip("동시 누르기\n직접 고르기", 0xFF37474F.toInt()) {
+            act.chip("익스텐디드 대시\n대시 → 점프 예약", 0xFF5E4B8B.toInt()) {
+                // 한 번 누르면 대시하고, 정한 시간 뒤에 점프가 자동으로 눌린다
+                pick(Element().apply {
+                    type = Element.TYPE_MACRO; label = "익스텐디드"; color = Colors.COMBO2; size = 58f
+                    steps = mutableListOf(mutableListOf("dash"), mutableListOf("jump"))
+                    stepLabels = mutableListOf("대시", "점프")
+                    gaps = mutableListOf(150); holdMs = 50
+                }, open = true)
+            },
+            act.chip("예약 콤보\n시간 맞춰 차례로", 0xFF37474F.toInt()) {
+                pick(Element().apply {
+                    type = Element.TYPE_MACRO; label = "예약콤보"; color = Colors.COMBO2; size = 58f
+                }, open = true)
+            },
+            act.chip("동시 콤보\n여러 키 한 번에", 0xFF37474F.toInt()) {
                 dlg?.dismiss()
                 multi(act, "동시에 누를 키 고르기", emptyList()) { ks ->
                     if (ks.isNotEmpty()) onAdd(Element().apply {
@@ -204,6 +218,73 @@ object Dialogs {
         override fun afterTextChanged(s: Editable?) { set(s?.toString() ?: "") }
     }
 
+    /** 판정 범위 한 벌(이동용/대시용) 편집: 그림 + 직접 지정 + 대각선 슬라이더. 그림을 돌려준다 */
+    private fun zoneEditor(act: Activity, root: LinearLayout, e: Element, set: ZoneSet): ZonePreview {
+        act.note(root, "그림을 눌러 보면 어느 방향으로 인식되는지 보여요. 파랑 = 상하좌우, 주황 = 대각선, 보라 = 직접 지정")
+        val preview = ZonePreview(act, e, set)
+        root.addView(preview, LinearLayout.LayoutParams(act.dp(230), act.dp(230)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL; topMargin = act.dp(6); bottomMargin = act.dp(6)
+        })
+
+        // 직접 지정: 방향을 고르고 그림에서 시작점 → 끝점
+        act.note(root, "직접 지정: 아래에서 방향을 고른 뒤 그림에서 시작점과 끝점을 차례로 누르거나 끌면, 그 사이(180° 미만)가 그 방향으로 입력돼요. 직접 지정한 구간이 대각선·상하좌우보다 먼저예요.")
+        val chips = mutableListOf<TextView>()
+        fun refreshChips() = chips.forEachIndexed { i, v -> v.alpha = if (Dirs.ALL[i] == preview.markMask) 1f else 0.55f }
+        act.grid(root, Dirs.ALL.map { m ->
+            act.chip(Dirs.arrow(m), 0xFF5E3B7A.toInt()) {
+                preview.markMask = if (preview.markMask == m) 0 else m
+                refreshChips()
+            }.also { chips += it }
+        }, 4)
+        refreshChips()
+        preview.onZoneAdded = { preview.markMask = 0; refreshChips() }
+        val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }.also { root.addView(it) }
+        row.addView(Button(act).apply {
+            text = "마지막 구간 지우기"; isAllCaps = false
+            setOnClickListener { if (set.custom.isNotEmpty()) set.custom.removeAt(set.custom.size - 1); preview.invalidate() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(Button(act).apply {
+            text = "직접 지정 모두 지우기"; isAllCaps = false
+            setOnClickListener { set.custom.clear(); preview.invalidate() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        // 대각선 각도
+        val names = listOf("↗ 오른쪽 위", "↖ 왼쪽 위", "↙ 왼쪽 아래", "↘ 오른쪽 아래")
+        // 대각선마다 [반시계 쪽, 시계 쪽] 이름
+        val sideNames = listOf("위쪽(↑)" to "오른쪽(→)", "왼쪽(←)" to "위쪽(↑)", "아래쪽(↓)" to "왼쪽(←)", "오른쪽(→)" to "아래쪽(↓)")
+        val totals = mutableListOf<SeekBar>()
+        act.seek(root, "대각선 4개 한 번에 (양쪽 같이)", 10, 80, set.width(0), "°") { v ->
+            if (set === e.move) e.diag = v
+            totals.forEach { b -> b.progress = v - 10 }
+            preview.invalidate()
+        }
+        act.note(root, "대각선 각도가 클수록 그 대각선이 잘 들어가고, 작을수록 옆의 상하좌우가 잘 들어가요. 기본 45° (양쪽 22°씩)")
+        names.forEachIndexed { i, n ->
+            act.section(root, "$n 대각선")
+            var lock = false
+            lateinit var total: SeekBar
+            val sides = arrayOfNulls<SeekBar>(2)
+            total = act.seek(root, "전체 각도 (양쪽 같이 늘리기)", 10, 80, set.width(i), "°") { v ->
+                if (lock) return@seek
+                set.setWidth(i, v)
+                lock = true
+                sides[0]?.progress = set.sides[2 * i]; sides[1]?.progress = set.sides[2 * i + 1]
+                lock = false
+                preview.invalidate()
+            }
+            for (k in 0..1) {
+                val side = if (k == 0) sideNames[i].first else sideNames[i].second
+                sides[k] = act.seek(root, "$side 방향으로 넓히기", 0, 40, set.sides[2 * i + k], "°") { v ->
+                    set.sides[2 * i + k] = v
+                    if (!lock) { lock = true; total.progress = (set.width(i) - 10).coerceAtLeast(0); lock = false }
+                    preview.invalidate()
+                }
+            }
+            totals += total
+        }
+        return preview
+    }
+
     /** 요소 하나의 세부 설정 */
     fun element(act: Activity, src: Element, onApply: (Element) -> Unit, onDelete: () -> Unit, onClose: () -> Unit) {
         val e = src.copy()
@@ -267,13 +348,16 @@ object Dialogs {
                 act.check(root, "누르는 동안 패드 방향 무시 (위대시처럼 정확한 방향용)", e.overrideDir) { e.overrideDir = it }
                 act.seek(root, "점프 최대 누름 시간 (0 = 제한 없음, 하이퍼·버니합용 짧은 점프)", 0, 300, e.jumpHoldMs, "ms") { e.jumpHoldMs = it }
             }
-            Element.TYPE_SEQ -> {
+            Element.TYPE_SEQ, Element.TYPE_MACRO -> {
+                val macro = e.type == Element.TYPE_MACRO
                 act.section(root, "콤보 단계")
-                act.note(root, "누를 때마다 다음 단계를 실행해요. 마지막 단계 다음은 1단계로 돌아가요.")
+                act.note(root, if (macro) "한 번 누르면 1단계부터 정한 시간 간격으로 차례로 눌러요 (손가락을 떼도 끝까지). 한 단계에 키를 여러 개 고르면 동시에 눌려요."
+                    else "누를 때마다 다음 단계를 실행해요. 마지막 단계 다음은 1단계로 돌아가요. 한 단계에 키를 여러 개 고르면 동시에 눌려요.")
                 val box = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }.also { root.addView(it) }
                 fun fixLabels() { while (e.stepLabels.size < e.steps.size) e.stepLabels.add(""); while (e.stepLabels.size > e.steps.size) e.stepLabels.removeAt(e.stepLabels.size - 1) }
+                fun fixGaps() { while (e.gaps.size < e.steps.size - 1) e.gaps.add(150); while (e.gaps.size > (e.steps.size - 1).coerceAtLeast(0)) e.gaps.removeAt(e.gaps.size - 1) }
                 fun render() {
-                    fixLabels()
+                    fixLabels(); if (macro) fixGaps()
                     box.removeAllViews()
                     e.steps.forEachIndexed { i, st ->
                         val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -292,6 +376,9 @@ object Dialogs {
                             setOnClickListener { e.steps.removeAt(i); e.stepLabels.removeAt(i); render() }
                         })
                         box.addView(row)
+                        if (macro && i < e.steps.size - 1) {
+                            act.seek(box, "   ↓ ${i + 2}단계까지 (이 단계 시작부터)", 0, 600, e.gaps[i], "ms") { v -> if (i < e.gaps.size) e.gaps[i] = v }
+                        }
                     }
                 }
                 render()
@@ -303,58 +390,44 @@ object Dialogs {
                         }
                     }
                 }.also { root.addView(it) }
-                act.seek(root, "이 시간 동안 안 누르면 1단계로", 200, 3000, e.resetMs, "ms") { e.resetMs = it }
+                if (macro) act.seek(root, "각 단계 키를 누르고 있는 시간", 16, 300, e.holdMs, "ms") { e.holdMs = it }
+                else act.seek(root, "이 시간 동안 안 누르면 1단계로", 200, 3000, e.resetMs, "ms") { e.resetMs = it }
                 act.check(root, "누르는 동안 패드 방향 무시 (월바운스처럼 정확한 방향용)", e.overrideDir) { e.overrideDir = it }
                 act.seek(root, "단계 속 점프 최대 누름 시간 (0 = 제한 없음)", 0, 300, e.jumpHoldMs, "ms") { e.jumpHoldMs = it }
             }
             Element.TYPE_DPAD -> {
                 act.section(root, "방향패드 세부 조정")
-                act.note(root, "아래 그림이 판정 범위예요. 그림을 손가락으로 눌러 보면 어느 방향으로 인식되는지 보여요.")
-                val preview = ZonePreview(act, e)
-                root.addView(preview, LinearLayout.LayoutParams(act.dp(220), act.dp(220)).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL; topMargin = act.dp(6); bottomMargin = act.dp(6)
-                })
-                act.seek(root, "가운데 무반응 영역", 0, 60, e.deadzone, "%") { e.deadzone = it; preview.invalidate() }
-                val names = listOf("↗ 오른쪽 위", "↖ 왼쪽 위", "↙ 왼쪽 아래", "↘ 오른쪽 아래")
-                // 대각선마다 [반시계 쪽, 시계 쪽] 이름
-                val sideNames = listOf("위쪽(↑)" to "오른쪽(→)", "왼쪽(←)" to "위쪽(↑)", "아래쪽(↓)" to "왼쪽(←)", "오른쪽(→)" to "아래쪽(↓)")
-                val totals = mutableListOf<SeekBar>()
-                act.seek(root, "대각선 4개 한 번에 (양쪽 같이)", 10, 80, e.diagWidth(0), "°") { v ->
-                    e.diag = v
-                    totals.forEach { b -> b.progress = v - 10 }
-                    preview.invalidate()
+                val previews = mutableListOf<ZonePreview>()
+                act.seek(root, "가운데 무반응 영역 (이동·대시 공통)", 0, 60, e.deadzone, "%") { e.deadzone = it; previews.forEach { p -> p.invalidate() } }
+
+                act.section(root, "이동할 때 판정 범위")
+                previews += zoneEditor(act, root, e, e.move)
+
+                act.section(root, "대시할 때 판정 범위")
+                act.note(root, "켜면 대시 키(대시·웅크리기 대시)를 누르고 있는 동안 조이스틱이 아래 범위로 판정해요. 대시 방향만 따로 맞출 수 있어요.")
+                val dashBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+                act.check(root, "대시할 때 범위 따로 쓰기", e.dashZones) {
+                    e.dashZones = it; dashBox.visibility = if (it) View.VISIBLE else View.GONE
                 }
-                act.note(root, "대각선 각도가 클수록 그 대각선이 잘 들어가고, 작을수록 옆의 상하좌우가 잘 들어가요. 기본 45° (양쪽 22°씩)")
-                names.forEachIndexed { i, n ->
-                    act.section(root, "$n 대각선")
-                    var lock = false
-                    lateinit var total: SeekBar
-                    val sides = arrayOfNulls<SeekBar>(2)
-                    total = act.seek(root, "전체 각도 (양쪽 같이 늘리기)", 10, 80, e.diagWidth(i), "°") { v ->
-                        if (lock) return@seek
-                        e.setDiagWidth(i, v)
-                        lock = true
-                        sides[0]?.progress = e.diagSides[2 * i]; sides[1]?.progress = e.diagSides[2 * i + 1]
-                        lock = false
-                        preview.invalidate()
-                    }
-                    for (k in 0..1) {
-                        val side = if (k == 0) sideNames[i].first else sideNames[i].second
-                        sides[k] = act.seek(root, "$side 방향으로 넓히기", 0, 40, e.diagSides[2 * i + k], "°") { v ->
-                            e.diagSides[2 * i + k] = v
-                            if (!lock) { lock = true; total.progress = (e.diagWidth(i) - 10).coerceAtLeast(0); lock = false }
-                            preview.invalidate()
-                        }
-                    }
-                    totals += total
+                val copyBtn = Button(act).apply { text = "이동 범위를 대시 범위로 복사"; isAllCaps = false }.also { dashBox.addView(it) }
+                val holder = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }.also { dashBox.addView(it) }
+                previews += zoneEditor(act, holder, e, e.dash)
+                copyBtn.setOnClickListener {
+                    e.dash.copyFrom(e.move)
+                    // 슬라이더 위치도 새 값으로 다시 그린다
+                    holder.removeAllViews(); previews.removeAt(previews.size - 1)
+                    previews += zoneEditor(act, holder, e, e.dash)
                 }
+                dashBox.visibility = if (e.dashZones) View.VISIBLE else View.GONE
+                root.addView(dashBox)
+
                 act.check(root, "조이스틱 모양 (손잡이가 손가락을 따라 움직임)", e.stick) { e.stick = it }
                 act.check(root, "플로팅: 처음 누른 곳에 조이스틱이 나타남", e.floating) { e.floating = it }
-                act.check(root, "4방향만 (대각선 없음)", e.fourWay) { e.fourWay = it; preview.invalidate() }
+                act.check(root, "4방향만 (대각선 없음)", e.fourWay) { e.fourWay = it; previews.forEach { p -> p.invalidate() } }
             }
         }
 
-        val title = when (e.type) { Element.TYPE_DPAD -> "방향패드 설정"; Element.TYPE_SEQ -> "콤보 버튼 설정"; else -> "버튼 설정" }
+        val title = when (e.type) { Element.TYPE_DPAD -> "방향패드 설정"; Element.TYPE_SEQ -> "콤보 버튼 설정"; Element.TYPE_MACRO -> "예약 콤보 설정"; else -> "버튼 설정" }
         AlertDialog.Builder(act, THEME).setTitle(title).setView(scroll)
             .setPositiveButton("적용") { _, _ -> e.label = name.text.toString(); onApply(e) }
             .setNeutralButton("삭제") { _, _ -> onDelete() }

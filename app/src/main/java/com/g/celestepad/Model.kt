@@ -60,7 +60,51 @@ object Tokens {
     fun all(): List<String> = Actions.LIST + Prefs.KEY_OPTIONS.map { "k:${it.second}" }
 }
 
-/** 화면 위 컨트롤 하나 (방향패드 / 버튼 / 콤보) */
+/** 직접 지정한 판정 구간: from°에서 to°까지(짧은 쪽, 180° 미만)를 mask 방향으로 */
+class Zone(var from: Int, var to: Int, var mask: Int) {
+    fun toJson(): JSONObject = JSONObject().apply { put("from", from); put("to", to); put("mask", mask) }
+
+    /** 수학 각도 a(0 = 오른쪽, 반시계)가 이 구간 안인지 */
+    fun contains(a: Double): Boolean {
+        val span = norm((to - from).toDouble())
+        val d = norm(a - from)
+        return if (span >= 0) d in 0.0..span else d in span..0.0
+    }
+
+    companion object {
+        fun norm(d: Double): Double { var x = d % 360.0; if (x > 180) x -= 360; if (x < -180) x += 360; return x }
+    }
+}
+
+/**
+ * 방향패드 판정 범위 한 벌 (이동용 / 대시용).
+ * sides: 대각선 i(↗ ↖ ↙ ↘)마다 [2i] = 반시계 쪽(↗이면 위쪽), [2i+1] = 시계 쪽(↗이면 오른쪽)으로 넓힌 각도.
+ * custom: 직접 지정한 구간. 나중에 넣은 것이 먼저 적용되고, 대각선/상하좌우보다 우선한다.
+ */
+class ZoneSet {
+    var sides = IntArray(8) { 22 }
+    var custom = mutableListOf<Zone>()
+
+    fun width(i: Int) = sides[2 * i] + sides[2 * i + 1]
+    fun setWidth(i: Int, w: Int) { sides[2 * i] = w / 2; sides[2 * i + 1] = w - w / 2 }
+
+    fun copyFrom(o: ZoneSet) { sides = o.sides.copyOf(); custom = o.custom.map { Zone(it.from, it.to, it.mask) }.toMutableList() }
+
+    fun customJson(): JSONArray = JSONArray().apply { custom.forEach { put(it.toJson()) } }
+    fun sidesJson(): JSONArray = JSONArray().apply { sides.forEach { put(it) } }
+
+    fun load(sidesArr: JSONArray?, customArr: JSONArray?, fallback: Int) {
+        if (sidesArr != null && sidesArr.length() >= 8) sides = IntArray(8) { sidesArr.optInt(it, fallback / 2) }
+        else for (i in 0..3) setWidth(i, fallback)
+        custom = mutableListOf()
+        if (customArr != null) for (i in 0 until customArr.length()) {
+            val z = customArr.optJSONObject(i) ?: continue
+            custom.add(Zone(z.optInt("from"), z.optInt("to"), z.optInt("mask")))
+        }
+    }
+}
+
+/** 화면 위 컨트롤 하나 (방향패드 / 버튼 / 콤보 / 예약 콤보) */
 class Element {
     var id: String = newId()
     var type: String = TYPE_BUTTON
@@ -75,20 +119,19 @@ class Element {
     var steps = mutableListOf<MutableList<String>>() // 콤보: 누를 때마다 다음 단계
     var stepLabels = mutableListOf<String>()
     var resetMs = 1000                               // 이 시간 동안 안 누르면 1단계로
+    var gaps = mutableListOf<Int>()                  // 예약 콤보: i단계 시작에서 i+1단계 시작까지 ms
+    var holdMs = 50                                  // 예약 콤보: 각 단계 키를 누르고 있는 시간
     var overrideDir = false                          // 누르는 동안 패드 방향 무시
     var shape = SHAPE_CIRCLE                         // 버튼 모양: 원 / 반원(볼록한 쪽 방향)
     var priority = false                             // 다른 버튼과 겹친 자리를 누르면 이 버튼만 눌림
     var jumpHoldMs = 0                               // 점프 키 최대 누름 시간 (0 = 제한 없음, 하이퍼/버니합용)
     var deadzone = 15                                // 패드 중앙 무반응 영역 %
     var diag = 45                                    // 대각선 인식 각도 (예전 설정, 4방향 공통값)
-    /**
-     * 대각선별로 양쪽 경계를 따로 정한다. 대각선 i(↗ ↖ ↙ ↘)마다
-     * [2i] = 반시계 쪽(↗이면 위쪽)으로 넓힌 각도, [2i+1] = 시계 쪽(↗이면 오른쪽)으로 넓힌 각도.
-     */
-    var diagSides = IntArray(8) { 22 }
+    var move = ZoneSet()                             // 평소(이동) 판정 범위
+    var dash = ZoneSet()                             // 대시 키를 누르는 동안 쓸 판정 범위
+    var dashZones = false                            // 대시할 때 범위를 따로 쓸지
 
-    fun diagWidth(i: Int) = diagSides[2 * i] + diagSides[2 * i + 1]
-    fun setDiagWidth(i: Int, w: Int) { diagSides[2 * i] = w / 2; diagSides[2 * i + 1] = w - w / 2 }
+    fun zonesFor(dashing: Boolean) = if (dashing && dashZones) dash else move
     var floating = false                             // 누른 곳이 패드 중심
     var fourWay = false                              // 4방향만
     var stick = true                                 // 조이스틱 모양 (손잡이가 손가락을 따라감)
@@ -111,9 +154,13 @@ class Element {
      * 패드 중심에서 (dx, dy)만큼 떨어진 곳이 어느 방향인지 (Render.U/D/L/R 조합, 0 = 무반응).
      * 플레이 화면과 설정 미리보기가 같은 판정을 쓴다.
      */
-    fun dirMask(dx: Float, dy: Float, r: Float): Int {
+    fun dirMask(dx: Float, dy: Float, r: Float, dashing: Boolean = false): Int = dirMask(dx, dy, r, zonesFor(dashing))
+
+    fun dirMask(dx: Float, dy: Float, r: Float, z: ZoneSet): Int {
         if (Math.hypot(dx.toDouble(), dy.toDouble()) < r * deadzone / 100.0) return 0
         val a = (Math.toDegrees(Math.atan2(-dy.toDouble(), dx.toDouble())) + 360.0) % 360.0
+        // 직접 지정한 구간이 먼저 (나중에 넣은 것이 우선)
+        for (zone in z.custom.asReversed()) if (zone.contains(a)) return zone.mask
         fun dist(b: Double): Double { val d = Math.abs(a - b) % 360.0; return if (d > 180) 360 - d else d }
         // b에서 반시계 방향으로 잰 차이 (-180..180)
         fun signed(b: Double): Double { var d = (a - b) % 360.0; if (d > 180) d -= 360; if (d < -180) d += 360; return d }
@@ -122,7 +169,7 @@ class Element {
             val masks = intArrayOf(R or U, U or L, L or D, D or R)
             for (i in 0..3) {
                 val d = signed(45.0 + 90.0 * i)
-                if (d <= diagSides[2 * i] && d >= -diagSides[2 * i + 1]) return masks[i]
+                if (d <= z.sides[2 * i] && d >= -z.sides[2 * i + 1]) return masks[i]
             }
         }
         return when {
@@ -132,6 +179,9 @@ class Element {
             else -> D
         }
     }
+
+    /** 예약 콤보 버튼에 작게 보일 글자: 대시→점프 */
+    fun macroText(): String = steps.indices.joinToString("→") { stepLabel(it) }
 
     fun stepLabel(i: Int): String =
         stepLabels.getOrNull(i)?.takeIf { it.isNotBlank() } ?: Tokens.join(steps.getOrNull(i) ?: emptyList())
@@ -145,9 +195,12 @@ class Element {
         put("steps", JSONArray().apply { steps.forEach { put(JSONArray(it)) } })
         put("stepLabels", JSONArray(stepLabels))
         put("resetMs", resetMs); put("overrideDir", overrideDir); put("jumpHoldMs", jumpHoldMs)
+        put("gaps", JSONArray(gaps)); put("holdMs", holdMs)
         put("priority", priority); put("shape", shape)
         put("deadzone", deadzone); put("diag", diag)
-        put("diagSides", JSONArray().apply { diagSides.forEach { put(it) } })
+        put("diagSides", move.sidesJson()); put("customZones", move.customJson())
+        put("dashZones", dashZones)
+        put("dashDiagSides", dash.sidesJson()); put("dashCustomZones", dash.customJson())
         put("floating", floating); put("fourWay", fourWay); put("stick", stick)
     }
 
@@ -157,6 +210,7 @@ class Element {
         const val TYPE_DPAD = "dpad"
         const val TYPE_BUTTON = "button"
         const val TYPE_SEQ = "seq"
+        const val TYPE_MACRO = "macro"   // 한 번 누르면 정해진 시간 간격으로 단계를 차례로 실행 (예약 콤보)
 
         const val SHAPE_CIRCLE = "circle"
         const val SHAPE_HALF_UP = "half_up"       // 위로 볼록 (평평한 쪽이 아래)
@@ -199,13 +253,18 @@ class Element {
             priority = o.optBoolean("priority", false)
             shape = o.optString("shape", SHAPE_CIRCLE)
             deadzone = o.optInt("deadzone", 15); diag = o.optInt("diag", 45)
-            val ds = o.optJSONArray("diagSides")
-            if (ds != null && ds.length() >= 8) diagSides = IntArray(8) { ds.optInt(it, diag / 2) }
-            else {
-                // 예전 설정: 대각선별 전체 각도(diags) 또는 공통 각도(diag)를 양쪽 반씩
+            move.load(o.optJSONArray("diagSides"), o.optJSONArray("customZones"), diag)
+            if (o.optJSONArray("diagSides") == null) {
+                // 예전 설정: 대각선별 전체 각도(diags)를 양쪽 반씩
                 val da = o.optJSONArray("diags")
-                for (i in 0..3) setDiagWidth(i, da?.optInt(i, diag) ?: diag)
+                if (da != null) for (i in 0..3) move.setWidth(i, da.optInt(i, diag))
             }
+            dashZones = o.optBoolean("dashZones", false)
+            if (o.has("dashDiagSides")) dash.load(o.optJSONArray("dashDiagSides"), o.optJSONArray("dashCustomZones"), diag)
+            else dash.copyFrom(move)
+            val gp = o.optJSONArray("gaps")
+            gaps = mutableListOf<Int>().apply { if (gp != null) for (i in 0 until gp.length()) add(gp.optInt(i, 150)) }
+            holdMs = o.optInt("holdMs", 50)
             floating = o.optBoolean("floating", false); fourWay = o.optBoolean("fourWay", false)
             stick = o.optBoolean("stick", true)
         }

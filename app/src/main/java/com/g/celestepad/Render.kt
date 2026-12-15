@@ -141,6 +141,7 @@ object Render {
                 if (e.stick) stick(c, e, cx, cy, r, 0, cx, cy, false, density)
                 else dpad(c, e, cx, cy, r, 0, cx, cy, false, density)
             Element.TYPE_SEQ -> button(c, e.label, "▶ " + e.stepLabel(0), cx, cy, r, e.color, false, density, e.shape)
+            Element.TYPE_MACRO -> button(c, e.label, e.macroText(), cx, cy, r, e.color, false, density, e.shape)
             else -> button(c, e.label, if (Prefs.showKeys) Tokens.join(e.keys) else null, cx, cy, r, e.color, false, density, e.shape)
         }
     }

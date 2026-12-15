@@ -49,6 +49,9 @@ class GroupView(
         var lastUp = 0L
         val pressedStep = HashMap<Int, Int>()
 
+        // 예약 콤보: 지금 실행 중인 회차 (다시 누르면 새 회차로 바뀌어 이전 예약은 무시됨)
+        var macroRun: Any? = null
+
         // 패드
         val dirCodes = IntArray(4) { Tokens.code(e.keys.getOrNull(it) ?: Actions.DIRS[it]) }
         var mask = 0
@@ -60,7 +63,7 @@ class GroupView(
     private val bind = HashMap<Int, Item?>()
 
     /** 한 번 누를 때 실제로 누르고 있는 키 (점프 시간 제한으로 먼저 뗄 수 있음) */
-    private class Press(val codes: MutableList<Int>)
+    private class Press(val codes: MutableList<Int>, val dash: Boolean)
     private val held = HashMap<Any, Press>()
 
     override fun onMeasure(wm: Int, hm: Int) = setMeasuredDimension(w, h)
@@ -161,10 +164,21 @@ class GroupView(
 
     // ── 버튼 / 콤보 ─────────────────────────────
 
+    private fun dashCodes() = setOf(Prefs.actionKey("dash"), Prefs.actionKey("crouchdash"))
+
+    private fun releasePress(p: Press) {
+        for (c in p.codes.asReversed()) Injector.release(c)
+        p.codes.clear()
+        if (p.dash) svc.dashChanged(-1)
+    }
+
     private fun down(owner: Any, it: Item, codes: List<Int>) {
-        held.remove(owner)?.let { old -> for (c in old.codes.asReversed()) Injector.release(c); old.codes.clear() }
+        held.remove(owner)?.let { releasePress(it) }
         if (it.e.overrideDir) Injector.setSuppress(owner, allDirCodes - codes.toSet())
-        val p = Press(codes.toMutableList())
+        val isDash = codes.any { c -> c in dashCodes() }
+        // 대시 판정 범위로 조이스틱 방향을 먼저 바꿔 놓고 대시 키를 누른다
+        if (isDash) svc.dashChanged(+1)
+        val p = Press(codes.toMutableList(), isDash)
         held[owner] = p
         for (c in codes) Injector.press(c)
         // 점프 최대 누름 시간: 손가락을 계속 대고 있어도 점프 키는 이 시간 뒤에 뗀다
@@ -175,9 +189,30 @@ class GroupView(
     }
 
     private fun up(owner: Any, it: Item) {
-        val p = held.remove(owner)
-        if (p != null) { for (c in p.codes.asReversed()) Injector.release(c); p.codes.clear() }
+        held.remove(owner)?.let { releasePress(it) }
         if (it.e.overrideDir) Injector.setSuppress(owner, null)
+    }
+
+    /** 예약 콤보: 단계마다 정해진 시각에 누르고 holdMs 뒤에 뗀다. 손가락을 떼도 끝까지 실행 */
+    private fun runMacro(it: Item) {
+        if (it.stepCodes.isEmpty()) return
+        val run = Any()
+        // 이전 회차가 누르고 있던 키는 바로 뗀다
+        for (i in it.stepCodes.indices) up(it.macroRun to i, it)
+        it.macroRun = run
+        var t = 0L
+        it.stepCodes.forEachIndexed { i, codes ->
+            val owner = run to i
+            val hold = it.e.holdMs.toLong().coerceAtLeast(1)
+            val start = Runnable {
+                if (it.macroRun !== run) return@Runnable
+                down(owner, it, codes)
+                postDelayed({ up(owner, it) }, hold)
+                invalidate()
+            }
+            if (t == 0L) start.run() else postDelayed(start, t)
+            t += (it.e.gaps.getOrNull(i) ?: 150).toLong().coerceAtLeast(1)
+        }
     }
 
     private fun pressItem(it: Item, pid: Int) {
@@ -199,6 +234,7 @@ class GroupView(
                 it.lastUp = now
                 down(pid to it, it, it.stepCodes[s])
             }
+            Element.TYPE_MACRO -> runMacro(it)
         }
         it.active++
         svc.buzz()
@@ -218,7 +254,14 @@ class GroupView(
 
     // ── 방향패드 ─────────────────────────────
 
-    private fun dirMask(it: Item, dx: Float, dy: Float): Int = it.e.dirMask(dx, dy, it.r)
+    private fun dirMask(it: Item, dx: Float, dy: Float): Int = it.e.dirMask(dx, dy, it.r, svc.dashing)
+
+    /** 대시 키가 눌리거나 떼질 때: 손가락 위치는 그대로 두고 판정 범위만 바꿔 다시 판정 */
+    fun refreshDpads() {
+        for (it in items) if (it.e.type == Element.TYPE_DPAD && it.dpadPointer != -1 && it.e.dashZones) {
+            setMask(it, dirMask(it, it.tx - it.ox, it.ty - it.oy))
+        }
+    }
 
     private fun setMask(it: Item, m: Int) {
         if (m == it.mask) return
@@ -285,6 +328,7 @@ class GroupView(
         for (p in held.values) p.codes.clear()
         held.clear()
         for (it in items) {
+            it.macroRun = null
             it.mask = 0; it.dpadPointer = -1; it.active = 0; it.toggled = false
             it.pressedStep.clear(); it.step = 0
         }
@@ -309,6 +353,9 @@ class GroupView(
                 // 1단계로 되돌아갈 때 표시가 바뀌도록 다시 그리기 예약
                 if (!idle && it.active == 0) postInvalidateDelayed(it.e.resetMs.toLong())
             }
+            Element.TYPE_MACRO -> Render.button(
+                c, it.e.label, it.e.macroText(), it.cx, it.cy, it.r, it.e.color, it.active > 0, density, it.e.shape
+            )
             else -> Render.button(
                 c, it.e.label, if (Prefs.showKeys) Tokens.join(it.e.keys) else null,
                 it.cx, it.cy, it.r, it.e.color, it.active > 0 || it.toggled, density, it.e.shape
