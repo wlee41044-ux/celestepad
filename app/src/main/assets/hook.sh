@@ -24,6 +24,62 @@ WANT_EVEREST=0
 has_everest() { [ -f "$GAME/Celeste.dll" ] || [ -f "$GAME/Everest.dll" ]; }
 if [ ${#PENDING[@]} -gt 0 ] && ! has_everest; then WANT_EVEREST=1; fi
 
+# ── Everest 버전 확인: 새 모드가 지금 Everest보다 높은 버전을 요구하면 최신으로 업데이트 ──
+EV_FILE="$GAME/.celestepad-everest-version"
+everest_version() {   # 설치된 Everest 버전 (모르면 빈 값)
+  python3 - "$GAME" "$EV_FILE" <<'PY'
+import os, re, sys
+game, evf = sys.argv[1], sys.argv[2]
+pat = re.compile(r"\b1\.(\d{4,5})\.(\d+)\b")
+def best(text):
+    vs = [(1, int(a), int(b)) for a, b in pat.findall(text)]
+    return max(vs) if vs else None
+v = None
+try: v = best(open(evf).read())                      # 이 훅이 설치하며 적어 둔 버전
+except Exception: pass
+if not v:
+    try:                                              # Everest 로그 첫 부분: "Everest: 1.xxxx.0"
+        t = open(os.path.join(game, "log.txt"), encoding="utf-8", errors="ignore").read(20000)
+        m = re.search(r"Everest[^\n]{0,20}?(1\.\d{4,5}\.\d+)", t)
+        if m: v = best(m.group(1))
+    except Exception: pass
+if v: print(".".join(map(str, v)))
+PY
+}
+required_version() {  # 대기 중인 모드들이 요구하는 Everest 최소 버전 (없으면 빈 값)
+  python3 - "$@" <<'PY'
+import re, sys, zipfile
+need = None
+for p in sys.argv[1:]:
+    try:
+        with zipfile.ZipFile(p) as z:
+            n = next((n for n in z.namelist() if n.lower() in ("everest.yaml", "everest.yml")), None)
+            if not n: continue
+            t = z.read(n).decode("utf-8", "ignore")
+    except Exception: continue
+    for m in re.finditer(r"Name:\s*['\"]?(?:Everest|EverestCore)['\"]?\s*\n\s*Version:\s*['\"]?(\d+)\.(\d+)\.(\d+)", t):
+        v = tuple(int(x) for x in m.groups())
+        if need is None or v > need: need = v
+if need: print(".".join(map(str, need)))
+PY
+}
+ver_lt() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" = "$1" ]; }
+
+EVEREST_MIN=""
+if [ ${#PENDING[@]} -gt 0 ]; then
+  NEED=$(required_version "${PENDING[@]}")
+  if [ $WANT_EVEREST -eq 1 ]; then
+    EVEREST_MIN="$NEED"   # 새로 설치할 때도 모드가 요구하는 버전 이상으로
+  elif [ -n "$NEED" ]; then
+    HAVE=$(everest_version)
+    echo "Everest 버전: 설치 ${HAVE:-모름} / 모드가 요구 $NEED"
+    if [ -z "$HAVE" ] || ver_lt "$HAVE" "$NEED"; then
+      WANT_EVEREST=1; EVEREST_MIN="$NEED"
+      echo "Everest가 낮아서 업데이트해요"
+    fi
+  fi
+fi
+
 # ── 모드 켜기/끄기 적용 + 설치된 모드 목록 내보내기 (매번, 빠름) ──
 sync_mods() {
   local MODS="$GAME/Mods"; [ -d "$MODS" ] || return 0
@@ -106,17 +162,36 @@ fi
 install_everest() {
   cd "$GAME" || return 1
   mkdir -p Mods
-  status "Everest 받는 중"
-  local URL
-  URL=$(curl -fsSL https://api.github.com/repos/EverestAPI/Everest/releases/latest 2>/dev/null | python3 -c '
-import sys, json
+  if [ -n "$EVEREST_MIN" ]; then status "Everest 업데이트 받는 중 (모드가 $EVEREST_MIN 이상 필요)"; else status "Everest 받는 중"; fi
+  local URL PICK NEWVER
+  # 최신 stable을 고르고, 모드가 요구하는 버전보다 낮으면 그 이상인 최신 빌드(베타 포함)를 고른다
+  PICK=$(curl -fsSL "https://api.github.com/repos/EverestAPI/Everest/releases?per_page=60" 2>/dev/null | python3 -c '
+import sys, json, re
+need = tuple(int(x) for x in sys.argv[1].split(".")) if sys.argv[1] else None
 try:
-    d = json.load(sys.stdin)
-    print(next(a["browser_download_url"] for a in d.get("assets", []) if a["name"] == "main.zip"))
+    rel = json.load(sys.stdin)
 except Exception:
-    pass')
-  [ -z "$URL" ] && URL="https://github.com/EverestAPI/Everest/releases/download/stable-1.6771.0/main.zip"
-  echo "Everest: $URL"
+    sys.exit()
+cands = []
+for r in rel:
+    if r.get("draft"): continue
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)", r.get("tag_name", "") + " " + (r.get("name") or ""))
+    url = next((a["browser_download_url"] for a in r.get("assets", []) if a.get("name") == "main.zip"), None)
+    if not m or not url: continue
+    cands.append((tuple(int(x) for x in m.groups()), bool(r.get("prerelease")) or "stable" not in r.get("tag_name", ""), url))
+if not cands: sys.exit()
+stable = [c for c in cands if not c[1]]
+pick = max(stable) if stable else max(cands)
+if need and pick[0] < need:
+    ok = [c for c in cands if c[0] >= need]
+    if ok: pick = max(ok)
+print(".".join(map(str, pick[0])) + "\t" + pick[2])' "$EVEREST_MIN")
+  URL="${PICK#*$'\t'}"; NEWVER="${PICK%%$'\t'*}"
+  [ -z "$PICK" ] && { URL="https://github.com/EverestAPI/Everest/releases/download/stable-1.6771.0/main.zip"; NEWVER="1.6771.0"; }
+  if [ -n "$EVEREST_MIN" ] && ver_lt "$NEWVER" "$EVEREST_MIN"; then
+    status "error: 모드가 Everest $EVEREST_MIN 이상을 요구하는데 받을 수 있는 최신이 $NEWVER 이에요"; return 1
+  fi
+  echo "Everest $NEWVER: $URL"
   local TMP=/tmp/everest-dd
   rm -rf "$TMP" && mkdir -p "$TMP"
   curl -fsSL --retry 3 -o "$TMP/main.zip" "$URL" || { status "error: Everest 다운로드 실패"; return 1; }
@@ -162,7 +237,8 @@ open("Celeste.exe", "wb").write(b)
 PY
   fi
   rm -rf "$TMP"
-  echo "Everest 설치 완료 ($RESULT)"
+  echo "$NEWVER" > "$EV_FILE"
+  echo "Everest $NEWVER 설치 완료 ($RESULT)"
   return 0
 }
 
