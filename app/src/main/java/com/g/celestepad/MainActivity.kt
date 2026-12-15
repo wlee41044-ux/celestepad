@@ -2,6 +2,9 @@ package com.g.celestepad
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
@@ -28,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var toggleBtn: Button
     private lateinit var gamepadCb: CheckBox
+    private lateinit var modStatus: TextView
     private val spinners = HashMap<String, Spinner>()
 
     private val permListener = Shizuku.OnRequestPermissionResultListener { _, _ -> runOnUiThread { refresh() } }
@@ -85,6 +89,24 @@ class MainActivity : Activity() {
         }.also { root.addView(it) }
         button("버튼 배치 편집") { startActivity(Intent(this, EditorActivity::class.java)) }
         note("게임 중에는 화면 위쪽 가운데 ⚙를 누르면 게임 위에서 바로 편집할 수 있어요.")
+
+        header("모드 자동 설치")
+        modStatus = TextView(this).apply { setPadding(0, 0, 0, dp(4)) }.also { root.addView(it) }
+        button("모든 파일 접근 권한 열기") { openAllFilesAccess() }
+        button("스팀 실행 옵션 복사") {
+            getSystemService(ClipboardManager::class.java)
+                .setPrimaryClip(ClipData.newPlainText("셀레스트 실행 옵션", ModInstallService.LAUNCH_OPTION))
+            toast("스팀 → 셀레스트 → 속성 → 실행 옵션에 붙여 넣으세요")
+        }
+        button("Everest 설치·업데이트 예약") { requestEverest() }
+        val modRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }.also { root.addView(it) }
+        button("훅 파일 다시 쓰기", modRow) {
+            if (!ModInstallService.hasAllFiles(this)) { toast("모든 파일 접근 권한이 필요해요"); return@button }
+            toast(if (ModInstallService.writeHook(this)) "hook.sh를 다시 썼어요" else "hook.sh 쓰기 실패")
+            refresh()
+        }
+        button("설치 기록 보기", modRow) { showHookLog() }
+        note("GameBanana 모드 페이지에서 공유 → 셀레스트 패드, 또는 1-click install 버튼을 누르면 받아서 게임 실행까지 자동으로 해요. 처음 한 번만 위 실행 옵션을 스팀에 넣어 주세요.")
 
         header("홈 화면 \"셀레스트\" 아이콘")
         note("앱 목록에 생긴 '셀레스트' 아이콘을 누르면 컨트롤러를 켜고 아래 링크로 게임을 바로 실행해요. 홈 화면에 끌어다 두세요.")
@@ -155,6 +177,7 @@ class MainActivity : Activity() {
                 5. ＋ 추가에서 동작 버튼, 키보드 키, 콤보(월바운스 등)를 고를 수 있어요
                 6. 콤보 버튼은 누를 때마다 다음 단계로 넘어가요 (월바운스: 위대시 → 점프)
                 7. 키가 안 먹히면 '게임패드 기본'으로 바꿔 보기
+                8. 모드: GameBanana에서 공유 → 셀레스트 패드 (처음 한 번 '모드 자동 설치'의 실행 옵션을 스팀에 넣기)
             """.trimIndent()
         }.also { root.addView(it) }
     }
@@ -187,6 +210,48 @@ class MainActivity : Activity() {
     private fun reload() {
         if (OverlayService.running)
             startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_RELOAD))
+    }
+
+    private fun openAllFilesAccess() {
+        if (Build.VERSION.SDK_INT < 30) {
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE), 3)
+            return
+        }
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+        } catch (_: Throwable) {
+            try { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+            catch (t: Throwable) { toast("설정 화면을 못 열었어요: $t") }
+        }
+    }
+
+    private fun requestEverest() {
+        if (!ModInstallService.hasAllFiles(this)) { toast("모든 파일 접근 권한이 필요해요"); return }
+        if (!ModInstallService.writeHook(this)) { toast("hook.sh 쓰기 실패"); return }
+        try {
+            ModInstallService.EVEREST_REQUEST.createNewFile()
+            ModInstallService.STATUS.delete()
+        } catch (t: Throwable) { toast("예약 파일 만들기 실패: $t"); return }
+        startForegroundService(Intent(this, ModInstallService::class.java).putExtra(ModInstallService.EXTRA_WATCH, true))
+        startActivity(Intent(this, LaunchActivity::class.java))
+        toast("게임을 켜면서 Everest를 설치해요 (알림에서 진행 상황 확인)")
+    }
+
+    private fun showHookLog() {
+        if (!ModInstallService.hasAllFiles(this)) { toast("모든 파일 접근 권한이 필요해요"); return }
+        val f = ModInstallService.LOG
+        val text = try {
+            if (f.exists()) f.readLines().takeLast(80).joinToString("\n").ifBlank { "(비어 있음)" }
+            else "아직 기록이 없어요.\n스팀 실행 옵션을 넣고 게임을 한 번 실행하면 생겨요."
+        } catch (t: Throwable) { "읽기 실패: $t" }
+        val tv = TextView(this).apply {
+            this.text = text; textSize = 12f; typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true); setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val sv = ScrollView(this).apply { addView(tv) }
+        AlertDialog.Builder(this).setTitle("설치 기록 (hook.log)").setView(sv)
+            .setPositiveButton("닫기", null).show()
+        sv.post { sv.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun requestShizuku() {
@@ -222,6 +287,9 @@ class MainActivity : Activity() {
         } catch (_: Throwable) { "꺼짐 ✗" }
         val overlay = if (Settings.canDrawOverlays(this)) "허용됨 ✓" else "필요 ✗"
         status.text = "Shizuku: $shizuku\n다른 앱 위에 표시: $overlay"
+        val files = ModInstallService.hasAllFiles(this)
+        val pending = if (files) "${ModInstallService.pendingCount()}개" else "-"
+        modStatus.text = "모든 파일 접근: ${if (files) "허용됨 ✓" else "필요 ✗"}\n대기 중인 모드: $pending"
         toggleBtn.text = if (OverlayService.running) "컨트롤러 끄기" else "컨트롤러 켜기"
     }
 

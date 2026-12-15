@@ -8,6 +8,12 @@
 - ⚙ 누르기: 위치 편집 / 길게 누르기: 잠시 숨기기·패드 끄기 메뉴 (숨긴 동안 ◎ 누르면 다시 표시)
 - 알림에서도 숨기기/다시 표시, 끄기 가능
 
+## v3.3: 모드 공유 → 자동 설치
+- GameBanana 모드 페이지에서 **공유 → 셀레스트 패드**, 또는 **1-click install** 버튼 → 모드 zip을 `Download/CelestePad/mods/`에 받고 셀레스트 실행
+- 게임 직전에 드로이드덱 안에서 `Download/CelestePad/hook.sh`가 (필요하면 Everest 설치 후) 모드를 게임 Mods 폴더로 옮김. 진행 상황은 알림으로 표시
+- 처음 한 번: 앱의 '모든 파일 접근' 권한 허용 → '스팀 실행 옵션 복사' → 스팀 → 셀레스트 → 속성 → 실행 옵션에 붙여 넣기
+- 앱에서 Everest 설치·업데이트 예약, hook.log 설치 기록 보기 가능
+
 ## 빌드
 GitHub에 올리면 Actions가 자동 빌드 → Actions 탭 → 최신 실행 → Artifacts의 `CelestePad` 다운로드.
 서명 키(app/celestepad.jks)가 고정이라 새 버전은 지우지 않고 덮어 설치됨.
