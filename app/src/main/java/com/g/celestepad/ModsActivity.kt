@@ -74,13 +74,18 @@ class ModsActivity : Activity() {
             return
         }
 
+        val hookUpdated = ModInstallService.ensureHook(this)
         val list = ModTools.readMods()
         val pending = ModTools.pendingZips()
 
-        if (list == null) {
+        if (list == null || list.none { !it.name.equals("Everest", true) }) {
             pendingLine(pending)
-            text("아직 목록이 없어요. 게임을 한 번 실행하면 목록이 생겨요.", 16f, 0.9f)
-            button("셀레스트 실행", root) { ModTools.launchGame(this) }
+            explainNoList(list, hookUpdated)
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }.also { root.addView(it) }
+            button("셀레스트 실행", row) { ModTools.launchGame(this) }
+            button("새로 고침", row) { build() }
+            button("설치 기록 보기", root) { ModTools.showLog(this) }
+            button("목록이 안 뜰 때 해결 방법", root) { ModTools.openTopic(this, "mods_list") }
             footer()
             return
         }
@@ -167,6 +172,37 @@ class ModsActivity : Activity() {
         val r = Row(m, row, sw)
         rows.add(r)
         sw.setOnCheckedChangeListener { _, on -> if (!updating) onToggle(r, on) }
+    }
+
+    /** 목록이 없거나 비었을 때 왜 그런지 설치 기록(hook.log)으로 짐작해서 알려 준다 */
+    private fun explainNoList(list: List<ModTools.ModEntry>?, hookUpdated: Boolean) {
+        val log = ModInstallService.LOG
+        val tail = try { if (log.exists()) log.readLines().takeLast(60) else emptyList() } catch (_: Throwable) { emptyList() }
+        val lastRun = tail.lastOrNull { it.startsWith("=====") && it.contains("훅 시작") }
+            ?.removePrefix("=====")?.substringBefore("훅 시작")?.trim()
+        val since = tail.dropWhile { !(it.startsWith("=====") && it.contains("훅 시작")) }.let { all ->
+            val i = all.indexOfLast { it.contains("훅 시작") }; if (i >= 0) all.drop(i) else all
+        }
+        val (msg, warn) = when {
+            hookUpdated && log.exists() ->
+                "폰에 있던 훅 파일(hook.sh)이 예전 버전이라 목록을 못 만들었어요. 방금 새 버전으로 바꿨으니 셀레스트를 한 번 더 켜 주세요." to true
+            !log.exists() ->
+                "셀레스트를 켰을 때 훅이 한 번도 실행되지 않았어요. 스팀 실행 옵션이 안 들어갔을 가능성이 커요.\n" +
+                    "설정 도우미의 '셀레스트 켜서 확인하기'로 확인해 주세요." to true
+            since.any { it.contains("목록 내보내기 실패") } ->
+                "훅이 모드 목록을 만들다 실패했어요. 설치 기록을 확인해 주세요." to true
+            since.any { it.contains("셀레스트 폴더를 못 찾음") } ->
+                "훅이 셀레스트 게임 폴더를 못 찾았어요. 드로이드덱 Steam에서 셀레스트를 한 번 실행해 주세요." to true
+            list != null ->
+                "게임의 Mods 폴더에 모드가 없어요 (마지막 실행: ${lastRun ?: "모름"}).\n" +
+                    "모드를 받았는데 이렇게 나오면 아직 게임을 안 켰거나, 넣는 중에 문제가 있었어요. 설치 기록을 확인해 주세요." to false
+            else ->
+                "마지막 실행(${lastRun ?: "모름"})에서 목록이 만들어지지 않았어요. 셀레스트를 한 번 더 켜 보고, 그래도 안 되면 설치 기록을 확인해 주세요." to true
+        }
+        text(msg, 15f, 0.95f).apply { if (warn) setTextColor(Color.rgb(255, 190, 120)) }
+        if (!log.exists()) button("설정 도우미 열기", root) {
+            startActivity(android.content.Intent(this, SetupActivity::class.java))
+        }
     }
 
     private fun pendingLine(pending: List<String>) {

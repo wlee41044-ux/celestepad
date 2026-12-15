@@ -116,7 +116,7 @@ class GuideActivity : Activity() {
         })
         for (id in listOf("too_many_mods", "game_crash", "no_game", "proton")) topicButton(null, id)
         section("모드가 안 들어가요")
-        for (id in listOf("launch_option", "missing_deps", "everest_install", "everest_too_new", "exe", "stuck")) topicButton(null, id)
+        for (id in listOf("mods_list", "launch_option", "missing_deps", "everest_install", "everest_too_new", "exe", "stuck")) topicButton(null, id)
         section("모드를 못 받았어요")
         for (id in listOf("network", "storage", "bad_link", "broken_zip", "files_perm")) topicButton(null, id)
         section("컨트롤러")

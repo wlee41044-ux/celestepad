@@ -69,7 +69,11 @@ class MainActivity : Activity() {
         showNotice(intent)
     }
 
-    override fun onResume() { super.onResume(); refresh() }
+    override fun onResume() {
+        super.onResume()
+        if (Perms.files(this)) ModInstallService.ensureHook(this)
+        refresh()
+    }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)

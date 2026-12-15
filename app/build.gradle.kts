@@ -11,8 +11,8 @@ android {
         applicationId = "com.celestepad"  // v1.x와 같은 앱 ID 유지(덮어 설치)
         minSdk = 26
         targetSdk = 34
-        versionCode = 25  // 이전 버전보다 커야 덮어 설치됨
-        versionName = "3.8"
+        versionCode = 26  // 이전 버전보다 커야 덮어 설치됨
+        versionName = "3.8.1"
     }
 
     // 고정 서명 키: 다음 버전도 지우지 않고 덮어 설치 가능

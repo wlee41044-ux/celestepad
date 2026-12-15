@@ -497,6 +497,17 @@ class ModInstallService : Service() {
             true
         } catch (_: Throwable) { false }
 
+        /**
+         * 폰에 있는 hook.sh가 앱 안의 것과 다르면(예전 버전·없음) 새로 쓴다.
+         * 앱을 업데이트해도 hook.sh는 그대로라서, 새 기능(모드 목록 등)이 안 돌던 문제를 막는다.
+         * 새로 썼으면 true
+         */
+        fun ensureHook(c: Context): Boolean = try {
+            val f = File(DIR, "hook.sh")
+            val want = c.assets.open("hook.sh").use { it.readBytes() }
+            if (f.exists() && f.readBytes().contentEquals(want)) false else writeHook(c)
+        } catch (_: Throwable) { false }
+
         fun pendingCount(): Int = MODS.listFiles { f -> f.isFile && f.name.lowercase().endsWith(".zip") }?.size ?: 0
     }
 }

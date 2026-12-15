@@ -72,6 +72,7 @@ class SetupActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (Perms.files(this) && verify != 1) ModInstallService.ensureHook(this)
         if (verify == 1 && VERIFY_OK.exists()) { verifyPassed(); return }
         render()
     }
