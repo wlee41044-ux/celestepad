@@ -150,7 +150,7 @@ class ModsActivity : Activity() {
         if (main.isNotEmpty()) {
             val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             head.addView(TextView(this).apply {
-                text = "맵·모드 ${main.size}개"; textSize = 16f; setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(14), 0, dp(4))
+                text = "내 모드 ${main.size}개"; textSize = 16f; setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(14), 0, dp(4))
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             head.addView(smallButton("모두 켜기") { setAll(true) })
             head.addView(smallButton("모두 끄기") { setAll(false) })
@@ -164,7 +164,8 @@ class ModsActivity : Activity() {
                 textSize = 15f; setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(18), 0, dp(2))
                 setOnClickListener { helpersOpen = !helpersOpen; showHelpers() }
             }.also { root.addView(it) }
-            text("다른 모드가 쓰는 부품이에요. 위에서 모드를 켜고 끄면 필요한 것만 자동으로 따라 켜지고 꺼져요.", 12f, 0.55f)
+            text("받은 모드(딸기잼 같은 콜랍 맵)가 쓰는 부품이라 게임이 자동으로 같이 설치한 거예요. 직접 받은 게 아니니 신경 안 써도 돼요. " +
+                "위에서 모드를 켜고 끄면 필요한 것만 자동으로 따라 켜지고 꺼져요.", 12f, 0.55f)
             helperBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { root.addView(it) }
             for (m in helpers) addRow(m, helperBox)
             showHelpers()
@@ -198,7 +199,7 @@ class ModsActivity : Activity() {
         helperBox.visibility = if (open) View.VISIBLE else View.GONE
         val n = mods.count { isHelper(it) }
         val on = mods.count { isHelper(it) && state[it.file] == true }
-        helperHead.text = "${if (open) "▼" else "▶"} 도우미 모드 ${n}개 (켜짐 $on)"
+        helperHead.text = "${if (open) "▼" else "▶"} 자동으로 같이 설치된 도우미 ${n}개 (켜짐 $on)"
     }
 
     private fun smallButton(t: String, onClick: () -> Unit) = Button(this).apply {
@@ -390,7 +391,8 @@ class ModsActivity : Activity() {
         if (!::summary.isInitialized) return
         val on = mods.filter { state[it.file] == true }
         val mainOn = on.count { !isHelper(it) }
-        summary.text = "켜진 모드 ${mainOn}개 · ${mb(on.sumOf { it.size })}"
+        val mainAll = mods.count { !isHelper(it) }
+        summary.text = "내 모드 ${mainAll}개 중 ${mainOn}개 켜짐 · ${mb(on.sumOf { it.size })}"
         badge.visibility = if (pendingSet) View.VISIBLE else View.GONE
         val bytes = on.sumOf { it.size }
         val oom = ModTools.readLastRun().any { it.startsWith("oom") }
