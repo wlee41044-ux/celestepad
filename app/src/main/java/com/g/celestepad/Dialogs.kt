@@ -110,11 +110,11 @@ object Dialogs {
                 }, open = true)
             },
             act.chip("중립 점프\n좌우 무시 점프", 0xFF2F6B8D.toInt()) {
-                // 누르는 동안 ←, → 입력을 막아서 조이스틱을 기울이고 있어도 제자리 점프
+                // 누르는 동안(기본 150ms) 조이스틱 입력을 무시해서 기울이고 있어도 제자리 점프. 시간이 지나면 조이스틱이 다시 먹힘
                 pick(Element().apply {
                     type = Element.TYPE_BUTTON; label = "중립점프"; keys = mutableListOf("jump")
-                    ignoreKeys = mutableListOf("left", "right"); color = Colors.JUMP; size = 58f
-                })
+                    ignoreIds = mutableListOf(Element.ALL_DPADS); ignoreMs = 150; color = Colors.JUMP; size = 58f
+                }, open = true)
             },
             act.chip("익스텐디드 대시\n대시 → 점프 예약", 0xFF5E4B8B.toInt()) {
                 // 한 번 누르면 대시하고, 정한 시간 뒤에 점프가 자동으로 눌린다
@@ -292,19 +292,35 @@ object Dialogs {
         return preview
     }
 
-    /** 누르는 동안 입력을 무시할 키 고르기 (중립 점프 등) */
-    private fun ignorePicker(act: Activity, root: LinearLayout, e: Element) {
-        act.section(root, "누르는 동안 무시할 키")
-        act.note(root, "이 버튼을 누르고 있는 동안 고른 키는 다른 버튼이나 조이스틱으로 눌러도 입력되지 않아요. 예: 점프 버튼에 ←, → → 중립 점프")
-        val tv = TextView(act).apply { text = Tokens.join(e.ignoreKeys); textSize = 16f }.also { root.addView(it) }
+    /** 누르는 동안 입력을 무시할 버튼·조이스틱 고르기 (중립 점프 등) */
+    private fun ignorePicker(act: Activity, root: LinearLayout, e: Element, others: List<Element>) {
+        act.section(root, "누르는 동안 무시할 버튼·조이스틱")
+        act.note(root, "이 버튼을 누르면 고른 버튼·조이스틱의 입력이 잠시 무시돼요. 무시가 끝났을 때 그쪽을 아직 누르고 있으면 손을 떼지 않아도 바로 다시 입력돼요. 예: 점프 버튼에 '모든 조이스틱' → 중립 점프")
+        // 고를 수 있는 것: 모든 조이스틱 + 자기 말고 배치된 요소들
+        val pool = others.filter { it.id != e.id }
+        val ids = listOf(Element.ALL_DPADS) + pool.map { it.id }
+        val names = listOf("모든 조이스틱·방향패드") + pool.map { it.describe() }
+        fun summary() = e.ignoreIds.mapNotNull { id -> ids.indexOf(id).takeIf { it >= 0 }?.let { names[it] } }
+            .joinToString(", ").ifEmpty { "(없음)" }
+        val tv = TextView(act).apply { text = summary(); textSize = 15f }.also { root.addView(it) }
         Button(act).apply {
-            text = "무시할 키 고르기"; isAllCaps = false
-            setOnClickListener { multi(act, "누르는 동안 무시할 키", e.ignoreKeys) { e.ignoreKeys = it.toMutableList(); tv.text = Tokens.join(e.ignoreKeys) } }
+            text = "무시할 버튼·조이스틱 고르기"; isAllCaps = false
+            setOnClickListener {
+                val checked = BooleanArray(ids.size) { ids[it] in e.ignoreIds }
+                AlertDialog.Builder(act, THEME).setTitle("누르는 동안 무시할 것")
+                    .setMultiChoiceItems(names.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+                    .setPositiveButton("확인") { _, _ ->
+                        e.ignoreIds = ids.filterIndexed { i, _ -> checked[i] }.toMutableList()
+                        tv.text = summary()
+                    }
+                    .setNegativeButton("취소", null).show()
+            }
         }.also { root.addView(it) }
+        act.seek(root, "무시 시간 (0 = 버튼을 누르고 있는 동안 계속)", 0, 1000, e.ignoreMs, "ms") { e.ignoreMs = it }
     }
 
     /** 요소 하나의 세부 설정 */
-    fun element(act: Activity, src: Element, onApply: (Element) -> Unit, onDelete: () -> Unit, onClose: () -> Unit) {
+    fun element(act: Activity, src: Element, others: List<Element> = emptyList(), onApply: (Element) -> Unit, onDelete: () -> Unit, onClose: () -> Unit) {
         val e = src.copy()
         val (scroll, root) = act.scrollBox()
 
@@ -372,7 +388,7 @@ object Dialogs {
                 }.also { root.addView(it) }
                 act.check(root, "토글: 한 번 누르면 계속 눌림, 다시 누르면 뗌", e.toggle) { e.toggle = it }
                 act.check(root, "누르는 동안 패드 방향 무시 (위대시처럼 정확한 방향용)", e.overrideDir) { e.overrideDir = it }
-                ignorePicker(act, root, e)
+                ignorePicker(act, root, e, others)
                 act.seek(root, "점프 최대 누름 시간 (0 = 제한 없음, 하이퍼·버니합용 짧은 점프)", 0, 300, e.jumpHoldMs, "ms") { e.jumpHoldMs = it }
             }
             Element.TYPE_SEQ, Element.TYPE_MACRO -> {
@@ -420,7 +436,7 @@ object Dialogs {
                 if (macro) act.seek(root, "각 단계 키를 누르고 있는 시간", 16, 300, e.holdMs, "ms") { e.holdMs = it }
                 else act.seek(root, "이 시간 동안 안 누르면 1단계로", 200, 3000, e.resetMs, "ms") { e.resetMs = it }
                 act.check(root, "누르는 동안 패드 방향 무시 (월바운스처럼 정확한 방향용)", e.overrideDir) { e.overrideDir = it }
-                ignorePicker(act, root, e)
+                ignorePicker(act, root, e, others)
                 act.seek(root, "단계 속 점프 최대 누름 시간 (0 = 제한 없음)", 0, 300, e.jumpHoldMs, "ms") { e.jumpHoldMs = it }
             }
             Element.TYPE_DPAD -> {

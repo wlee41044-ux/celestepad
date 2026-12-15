@@ -29,7 +29,10 @@ object Injector {
     private val h = Handler(worker.looper)
     private val main = Handler(Looper.getMainLooper())
 
-    private val counts = HashMap<Int, Int>()
+    // 키마다 어느 버튼(src = 요소 id)이 몇 번 누르고 있는지
+    private val counts = HashMap<Int, HashMap<String, Int>>()
+    // 입력을 무시 중인 버튼 id (무시시키는 버튼 수)
+    private val muted = HashMap<String, Int>()
     private val phys = HashSet<Int>()
     private val suppress = HashMap<Any, Set<Int>>()
     private val downTimes = HashMap<Int, Long>()
@@ -60,15 +63,28 @@ object Injector {
         (t.cause ?: t).toString()
     }
 
-    fun press(code: Int) {
-        counts[code] = (counts[code] ?: 0) + 1
+    fun press(code: Int, src: String = "") {
+        val m = counts.getOrPut(code) { HashMap() }
+        m[src] = (m[src] ?: 0) + 1
         sync(code)
     }
 
-    fun release(code: Int) {
-        val cur = counts[code] ?: return
-        if (cur <= 1) counts.remove(code) else counts[code] = cur - 1
+    fun release(code: Int, src: String = "") {
+        val m = counts[code] ?: return
+        val cur = m[src] ?: return
+        if (cur <= 1) m.remove(src) else m[src] = cur - 1
+        if (m.isEmpty()) counts.remove(code)
         sync(code)
+    }
+
+    /** ids 버튼들의 입력을 무시(+1)하거나 되살린다(-1). 그 버튼이 누르고 있던 키도 바로 떼졌다가 다시 눌린다 */
+    fun mute(ids: Collection<String>, delta: Int) {
+        if (ids.isEmpty()) return
+        for (id in ids) {
+            val n = (muted[id] ?: 0) + delta
+            if (n <= 0) muted.remove(id) else muted[id] = n
+        }
+        for (c in (counts.keys + phys).toList()) sync(c)
     }
 
     /** owner가 누르는 동안 codes를 막는다. null이면 해제 */
@@ -80,11 +96,13 @@ object Injector {
 
     fun releaseAll() {
         counts.clear()
+        muted.clear()
         suppress.clear()
         for (c in phys.toList()) sync(c)
     }
 
-    private fun wanted(c: Int): Boolean = (counts[c] ?: 0) > 0 && suppress.values.none { c in it }
+    private fun wanted(c: Int): Boolean =
+        counts[c]?.any { (src, n) -> n > 0 && (muted[src] ?: 0) == 0 } == true && suppress.values.none { c in it }
 
     private fun sync(c: Int) {
         val w = wanted(c)

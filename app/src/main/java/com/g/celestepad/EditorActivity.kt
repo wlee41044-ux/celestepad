@@ -113,7 +113,7 @@ class EditorActivity : Activity() {
 
     private fun openSettings() {
         val sel = view.sel ?: return
-        Dialogs.element(this, sel,
+        Dialogs.element(this, sel, others = view.els,
             onApply = { view.replace(sel, it) },
             onDelete = { view.delete() },
             onClose = { immersive() })

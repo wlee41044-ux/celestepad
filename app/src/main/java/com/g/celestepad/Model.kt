@@ -122,7 +122,8 @@ class Element {
     var gaps = mutableListOf<Int>()                  // 예약 콤보: i단계 시작에서 i+1단계 시작까지 ms
     var holdMs = 50                                  // 예약 콤보: 각 단계 키를 누르고 있는 시간
     var overrideDir = false                          // 누르는 동안 패드 방향 무시
-    var ignoreKeys = mutableListOf<String>()         // 누르는 동안 입력을 무시할 키 (중립 점프: 좌우)
+    var ignoreIds = mutableListOf<String>()          // 누르는 동안 입력을 무시할 버튼·조이스틱 id ("@dpad" = 모든 조이스틱)
+    var ignoreMs = 0                                 // 무시 시간 ms (0 = 버튼을 누르고 있는 동안 계속)
     var shape = SHAPE_CIRCLE                         // 버튼 모양: 원 / 반원(볼록한 쪽 방향)
     var priority = false                             // 다른 버튼과 겹친 자리를 누르면 이 버튼만 눌림
     var jumpHoldMs = 0                               // 점프 키 최대 누름 시간 (0 = 제한 없음, 하이퍼/버니합용)
@@ -181,6 +182,13 @@ class Element {
         }
     }
 
+    /** 목록에서 알아보기 쉬운 이름: 점프 · 버튼 (오른쪽 아래) */
+    fun describe(): String {
+        val kind = when (type) { TYPE_DPAD -> "조이스틱"; TYPE_SEQ -> "콤보"; TYPE_MACRO -> "예약 콤보"; else -> "버튼" }
+        val pos = (if (fx < 0.5f) "왼쪽" else "오른쪽") + " " + (if (fy < 0.5f) "위" else "아래")
+        return "${label.ifBlank { kind }} · $kind ($pos)"
+    }
+
     /** 예약 콤보 버튼에 작게 보일 글자: 대시→점프 */
     fun macroText(): String = steps.indices.joinToString("→") { stepLabel(it) }
 
@@ -196,7 +204,7 @@ class Element {
         put("steps", JSONArray().apply { steps.forEach { put(JSONArray(it)) } })
         put("stepLabels", JSONArray(stepLabels))
         put("resetMs", resetMs); put("overrideDir", overrideDir); put("jumpHoldMs", jumpHoldMs)
-        put("ignoreKeys", JSONArray(ignoreKeys))
+        put("ignoreIds", JSONArray(ignoreIds)); put("ignoreMs", ignoreMs)
         put("gaps", JSONArray(gaps)); put("holdMs", holdMs)
         put("priority", priority); put("shape", shape)
         put("deadzone", deadzone); put("diag", diag)
@@ -212,6 +220,7 @@ class Element {
         const val TYPE_DPAD = "dpad"
         const val TYPE_BUTTON = "button"
         const val TYPE_SEQ = "seq"
+        const val ALL_DPADS = "@dpad"   // 무시 목록에서 "모든 조이스틱·방향패드"
         const val TYPE_MACRO = "macro"   // 한 번 누르면 정해진 시간 간격으로 단계를 차례로 실행 (예약 콤보)
 
         const val SHAPE_CIRCLE = "circle"
@@ -251,7 +260,7 @@ class Element {
             if (st != null) for (i in 0 until st.length()) steps.add(strList(st.optJSONArray(i)))
             stepLabels = strList(o.optJSONArray("stepLabels"))
             resetMs = o.optInt("resetMs", 1000); overrideDir = o.optBoolean("overrideDir", false)
-            ignoreKeys = strList(o.optJSONArray("ignoreKeys"))
+            ignoreIds = strList(o.optJSONArray("ignoreIds")); ignoreMs = o.optInt("ignoreMs", 0)
             jumpHoldMs = o.optInt("jumpHoldMs", 0)
             priority = o.optBoolean("priority", false)
             shape = o.optString("shape", SHAPE_CIRCLE)

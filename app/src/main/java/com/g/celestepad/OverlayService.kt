@@ -149,7 +149,9 @@ class OverlayService : Service() {
 
         // 같은 묶음은 한 창에 (손가락 미끄러뜨리기 가능), 단독은 각자 창
         val byGroup = LinkedHashMap<String, MutableList<Element>>()
-        for (e in Prefs.loadLayout()) {
+        val layout = Prefs.loadLayout()
+        dpadIds = layout.filter { it.type == Element.TYPE_DPAD }.map { it.id }.toSet()
+        for (e in layout) {
             val key = if (e.group.isBlank()) "solo:" + e.id else e.group
             byGroup.getOrPut(key) { mutableListOf() }.add(e)
         }
@@ -184,6 +186,17 @@ class OverlayService : Service() {
         }
         wm.addView(hv, params(hs, hs, 0, dp(4f).toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         windows += hv; handle = hv
+    }
+
+    private var dpadIds: Set<String> = emptySet()
+
+    /** 이 버튼이 누르는 동안 무시할 버튼·조이스틱 id ("모든 조이스틱"을 실제 id로 풀고, 자기 자신은 뺀다) */
+    fun resolveIgnore(e: Element): Set<String> {
+        if (e.ignoreIds.isEmpty()) return emptySet()
+        val out = HashSet<String>()
+        for (id in e.ignoreIds) if (id == Element.ALL_DPADS) out += dpadIds else out += id
+        out -= e.id
+        return out
     }
 
     /** 대시 키를 누르고 있는 버튼 수. 0보다 크면 조이스틱이 대시용 판정 범위를 쓴다 */
