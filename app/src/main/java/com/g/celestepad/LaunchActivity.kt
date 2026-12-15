@@ -10,7 +10,7 @@ import rikka.shizuku.Shizuku
 
 /**
  * 홈 화면의 "셀레스트" 아이콘.
- * 누르면 셀레스트 패드 컨트롤러를 켜고, 드로이드덱 링크로 셀레스트를 바로 실행한다.
+ * 누르면 셀레스트 매니저 컨트롤러를 켜고, 드로이드덱 링크로 셀레스트를 바로 실행한다.
  */
 class LaunchActivity : Activity() {
     private val h = Handler(Looper.getMainLooper())

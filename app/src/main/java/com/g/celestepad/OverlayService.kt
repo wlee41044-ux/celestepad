@@ -67,7 +67,7 @@ class OverlayService : Service() {
 
     private fun startAsForeground() {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("pad", "셀레스트 패드", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel("pad", "셀레스트 매니저", NotificationManager.IMPORTANCE_LOW))
         val n = notification()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(1, n)
@@ -84,7 +84,7 @@ class OverlayService : Service() {
         val openPi = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, "pad")
             .setSmallIcon(if (hidden) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
-            .setContentTitle(if (hidden) "셀레스트 패드 숨김" else "셀레스트 패드 켜짐")
+            .setContentTitle(if (hidden) "셀레스트 매니저 · 컨트롤러 숨김" else "셀레스트 매니저 · 컨트롤러 켜짐")
             .setContentText(if (hidden) "◎ 누르거나 '다시 표시'로 되돌리기" else "⚙ 누르면 배치 편집, 길게 누르면 숨기기·끄기")
             .setContentIntent(openPi)
             .addAction(Notification.Action.Builder(null, if (hidden) "다시 표시" else "숨기기", hidePi).build())
@@ -233,7 +233,7 @@ class OverlayService : Service() {
         try {
             val ctx = ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             AlertDialog.Builder(ctx)
-                .setTitle("셀레스트 패드")
+                .setTitle("셀레스트 매니저")
                 .setItems(arrayOf("잠시 숨기기", "패드 끄기(정지)", "취소")) { _, which ->
                     when (which) {
                         0 -> if (!hidden) toggleHidden()

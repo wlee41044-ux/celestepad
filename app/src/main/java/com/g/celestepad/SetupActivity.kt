@@ -75,7 +75,7 @@ class SetupActivity : Activity() {
     private fun commonSteps() = listOf(
         Step("알림 허용", "컨트롤러가 켜져 있다는 표시와 모드 받는 진행 상황을 알림으로 보여 줘요.",
             { Perms.notif(this) }, "알림 허용하기") { Perms.request(this, Perms.P.NOTIF) },
-        Step("다른 앱 위에 표시 허용", "게임 위에 컨트롤러 버튼을 띄우고, 모드를 다 받은 뒤 게임을 자동으로 켤 때 필요해요.\n설정 화면 목록에서 '셀레스트 패드'를 찾아 켜 주세요.",
+        Step("다른 앱 위에 표시 허용", "게임 위에 컨트롤러 버튼을 띄우고, 모드를 다 받은 뒤 게임을 자동으로 켤 때 필요해요.\n설정 화면 목록에서 '셀레스트 매니저'를 찾아 켜 주세요.",
             { Perms.overlay(this) }, "설정 화면 열기") { Perms.request(this, Perms.P.OVERLAY) },
     )
 
@@ -89,7 +89,7 @@ class SetupActivity : Activity() {
     )
 
     private fun modSteps() = listOf(
-        Step("모든 파일 접근 허용", "받은 모드를 폰의 Download/CelestePad 폴더에 두고, 드로이드덱이 남긴 설치 기록을 읽을 때 필요해요.\n설정 화면에서 '셀레스트 패드'를 켜 주세요.",
+        Step("모든 파일 접근 허용", "받은 모드를 폰의 Download/CelestePad 폴더에 두고, 드로이드덱이 남긴 설치 기록을 읽을 때 필요해요.\n설정 화면에서 '셀레스트 매니저'를 켜 주세요.",
             { Perms.files(this) }, "설정 화면 열기") { Perms.request(this, Perms.P.FILES) },
         Step("스팀 실행 옵션 넣기",
             "드로이드덱 Steam → 라이브러리 → 셀레스트 → ⚙ → 속성 → 일반 → 실행 옵션 칸에 아래 글을 붙여 넣어 주세요.\n버튼을 누르면 글이 복사되고 DroidDeck이 열려요.",
@@ -120,7 +120,7 @@ class SetupActivity : Activity() {
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(24), dp(20), dp(24)) }
         root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        text(body, "셀레스트 패드 준비하기", 24f, bold = true)
+        text(body, "셀레스트 매니저 준비하기", 24f, bold = true)
         text(body, "${page + 1} / 2", 13f, alpha = 0.6f)
 
         val allDone: Boolean

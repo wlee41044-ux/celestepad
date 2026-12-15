@@ -7,7 +7,7 @@ import android.widget.Toast
 
 /**
  * GameBanana 모드를 받는 입구 (화면 없이 바로 닫힘).
- * - 브라우저·GameBanana 앱에서 "공유 → 셀레스트 패드" (텍스트 안의 gamebanana.com/mods/번호)
+ * - 브라우저·GameBanana 앱에서 "공유 → 셀레스트 매니저" (텍스트 안의 gamebanana.com/mods/번호)
  * - GameBanana 페이지의 "1-click install" 버튼 (everest:<다운로드URL>,<타입>,<번호>)
  */
 class ShareActivity : Activity() {

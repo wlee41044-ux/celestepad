@@ -165,7 +165,7 @@ class MainActivity : Activity() {
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(32)) }
         setContentView(ScrollView(this).apply { addView(root) })
 
-        TextView(this).apply { text = "셀레스트 패드"; textSize = 24f; setTypeface(typeface, Typeface.BOLD) }.also { root.addView(it) }
+        TextView(this).apply { text = "셀레스트 매니저"; textSize = 24f; setTypeface(typeface, Typeface.BOLD) }.also { root.addView(it) }
         buildPermCard()
         // 지난 게임 실행에서 찾은 문제 (메모리 부족 / 충돌 / 의존 모드 없음)
         lastRunBox = LinearLayout(this).apply {
@@ -201,7 +201,7 @@ class MainActivity : Activity() {
             refresh()
         }
         gatedButton("설치 기록 보기", files, modRow) { ModTools.showLog(this) }
-        note("GameBanana 모드 페이지에서 공유 → 셀레스트 패드, 또는 1-click install 버튼을 누르면 받아서 게임 실행까지 자동으로 해요. 처음 한 번만 위 실행 옵션을 스팀에 넣어 주세요.")
+        note("GameBanana 모드 페이지에서 공유 → 셀레스트 매니저, 또는 1-click install 버튼을 누르면 받아서 게임 실행까지 자동으로 해요. 처음 한 번만 위 실행 옵션을 스팀에 넣어 주세요.")
 
         header("홈 화면 \"셀레스트\" 아이콘")
         note("앱 목록에 생긴 '셀레스트' 아이콘을 누르면 컨트롤러를 켜고 아래 링크로 게임을 바로 실행해요. 홈 화면에 끌어다 두세요.")
@@ -272,7 +272,7 @@ class MainActivity : Activity() {
                 5. ＋ 추가에서 동작 버튼, 키보드 키, 콤보(월바운스 등)를 고를 수 있어요
                 6. 콤보 버튼은 누를 때마다 다음 단계로 넘어가요 (월바운스: 위대시 → 점프)
                 7. 키가 안 먹히면 '게임패드 기본'으로 바꿔 보기
-                8. 모드: GameBanana에서 공유 → 셀레스트 패드 (처음 한 번 '모드 자동 설치'의 실행 옵션을 스팀에 넣기)
+                8. 모드: GameBanana에서 공유 → 셀레스트 매니저 (처음 한 번 '모드 자동 설치'의 실행 옵션을 스팀에 넣기)
             """.trimIndent()
         }.also { root.addView(it) }
     }
