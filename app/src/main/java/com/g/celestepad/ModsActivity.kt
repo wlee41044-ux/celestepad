@@ -27,7 +27,13 @@ import java.util.Locale
  * 바꾼 내용은 blacklist.set으로 저장 → 다음 게임 실행 때 훅이 Mods/blacklist.txt에 적용.
  */
 class ModsActivity : Activity() {
-    private class Row(val mod: ModTools.ModEntry, val view: View, val sw: Switch)
+    /** whole = 카드 머리의 '전체' 스위치(도우미까지 같이), 아니면 개별 스위치 */
+    private class Row(val mod: ModTools.ModEntry, val view: View, val sw: Switch, val whole: Boolean = false)
+    /** 내 모드 하나 = 카드 하나. 펼치면 상세 + 이 모드가 쓰는 도우미 개별 켜기/끄기 */
+    private class Card(
+        val mod: ModTools.ModEntry, val helpers: List<ModTools.ModEntry>, val view: View,
+        val status: TextView, val arrow: TextView, val detail: LinearLayout, var open: Boolean = false,
+    )
 
     private lateinit var root: LinearLayout
     private var mods: List<ModTools.ModEntry> = emptyList()
@@ -45,9 +51,7 @@ class ModsActivity : Activity() {
     private lateinit var heavyWarn: TextView
     private lateinit var saveBar: LinearLayout
     private lateinit var playBar: LinearLayout
-    private lateinit var helperBox: LinearLayout
-    private lateinit var helperHead: TextView
-    private var helpersOpen = false
+    private val cards = ArrayList<Card>()
     /** 다른 모드가 필요로 하는 '도우미(라이브러리)' 모드 이름들 (소문자) */
     private var helperNames: Set<String> = emptySet()
 
@@ -66,7 +70,7 @@ class ModsActivity : Activity() {
 
     // ── 화면 만들기 ─────────────────────────────────────────────
     private fun build() {
-        rows.clear(); state.clear(); saved.clear()
+        rows.clear(); cards.clear(); state.clear(); saved.clear()
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(16)) }
         outer.addView(ScrollView(this).apply { addView(root) },
@@ -144,9 +148,8 @@ class ModsActivity : Activity() {
 
         if (mods.isEmpty()) text("설치된 모드가 없어요.", 15f, 0.8f)
 
-        // ── 맵·모드 (다른 모드가 안 쓰는 것) ──
+        // ── 내 모드 카드 (도우미는 각 모드 안에 접혀 있음) ──
         val main = mods.filter { !isHelper(it) }
-        val helpers = mods.filter { isHelper(it) }
         if (main.isNotEmpty()) {
             val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             head.addView(TextView(this).apply {
@@ -155,20 +158,15 @@ class ModsActivity : Activity() {
             head.addView(smallButton("모두 켜기") { setAll(true) })
             head.addView(smallButton("모두 끄기") { setAll(false) })
             root.addView(head)
-            for (m in main) addRow(m, root)
+            text("▼를 누르면 상세 정보와 같이 설치된 도우미 모드를 하나씩 켜고 끌 수 있어요.", 12f, 0.55f)
+            for (m in main) addCard(m)
         }
-
-        // ── 도우미 모드 (접힘) ──
-        if (helpers.isNotEmpty()) {
-            helperHead = TextView(this).apply {
-                textSize = 15f; setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(18), 0, dp(2))
-                setOnClickListener { helpersOpen = !helpersOpen; showHelpers() }
-            }.also { root.addView(it) }
-            text("받은 모드(딸기잼 같은 콜랍 맵)가 쓰는 부품이라 게임이 자동으로 같이 설치한 거예요. 직접 받은 게 아니니 신경 안 써도 돼요. " +
-                "위에서 모드를 켜고 끄면 필요한 것만 자동으로 따라 켜지고 꺼져요.", 12f, 0.55f)
-            helperBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { root.addView(it) }
-            for (m in helpers) addRow(m, helperBox)
-            showHelpers()
+        // 어느 내 모드에도 안 걸린 도우미 (드묾)
+        val covered = cards.flatMap { it.helpers }.toSet()
+        val loose = mods.filter { isHelper(it) && it !in covered }
+        if (loose.isNotEmpty()) {
+            text("기타 도우미 모드", 15f, 0.9f).setPadding(0, dp(16), 0, dp(4))
+            for (m in loose) addRow(m, root)
         }
         filter()
         footer()
@@ -193,13 +191,108 @@ class ModsActivity : Activity() {
 
     private fun isHelper(m: ModTools.ModEntry) = m.name.lowercase() in helperNames
 
-    private fun showHelpers() {
-        if (!::helperBox.isInitialized) return
-        val open = helpersOpen || query.isNotBlank()
-        helperBox.visibility = if (open) View.VISIBLE else View.GONE
-        val n = mods.count { isHelper(it) }
-        val on = mods.count { isHelper(it) && state[it.file] == true }
-        helperHead.text = "${if (open) "▼" else "▶"} 자동으로 같이 설치된 도우미 ${n}개 (켜짐 $on)"
+    /** target이 (연쇄로) 쓰는 도우미 모드들 */
+    private fun helpersOf(target: ModTools.ModEntry): List<ModTools.ModEntry> {
+        val out = LinkedHashSet<ModTools.ModEntry>()
+        val todo = ArrayDeque(target.deps)
+        val seen = HashSet<String>()
+        while (todo.isNotEmpty()) {
+            val n = todo.removeFirst()
+            if (n.equals("Everest", true) || !seen.add(n.lowercase())) continue
+            byName(n).filter { it != target }.forEach { if (out.add(it)) todo.addAll(it.deps) }
+        }
+        return out.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+    }
+
+    private fun addCard(m: ModTools.ModEntry) {
+        val helpers = helpersOf(m)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(6), dp(10))
+            background = GradientDrawable().apply { setColor(Color.argb(28, 255, 255, 255)); cornerRadius = dp(12).toFloat() }
+        }
+        root.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        })
+
+        // 머리: 이름·요약 | 전체 스위치 | ⌄
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(this).apply { text = m.name; textSize = 17f; setTypeface(typeface, Typeface.BOLD) })
+        val status = TextView(this).apply { textSize = 12f; alpha = 0.7f }.also { texts.addView(it) }
+        head.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val sw = Switch(this).apply { isChecked = state[m.file] == true }
+        head.addView(sw)
+        val arrow = TextView(this).apply {
+            text = "▼"; textSize = 18f; gravity = Gravity.CENTER; setPadding(dp(12), 0, dp(10), dp(6))
+        }
+        head.addView(arrow)
+        card.addView(head)
+
+        // 펼친 내용
+        val detail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(0, dp(6), dp(6), 0) }
+        card.addView(detail)
+        val helperBytes = helpers.sumOf { it.size }
+        detail.addView(TextView(this).apply {
+            textSize = 13f; alpha = 0.85f
+            text = listOfNotNull(
+                m.version.takeIf { it.isNotBlank() }?.let { "버전 v$it" },
+                "파일 ${m.file}",
+                "용량 ${mb(m.size)} (모드) + ${mb(helperBytes)} (도우미 ${helpers.size}개) = ${mb(m.size + helperBytes)}",
+            ).joinToString("\n")
+        })
+        val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, dp(4)) }
+        button("전체 켜기", btns) { setWhole(m, true) }
+        button("전체 비활성", btns) { setWhole(m, false) }
+        detail.addView(btns)
+        detail.addView(TextView(this).apply {
+            text = "개별 켜기/끄기"; textSize = 14f; setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(8), 0, 0)
+        })
+        addRow(m, detail, label = "${m.name} (모드 본체)")
+        if (helpers.isEmpty()) detail.addView(TextView(this).apply { text = "같이 설치된 도우미가 없어요."; textSize = 12f; alpha = 0.6f })
+        for (h in helpers) addRow(h, detail, sharedNote = true)
+
+        val c = Card(m, helpers, card, status, arrow, detail)
+        cards.add(c)
+        val toggleOpen = { c.open = !c.open; showCard(c) }
+        arrow.setOnClickListener { toggleOpen() }
+        texts.setOnClickListener { toggleOpen() }
+        val r = Row(m, head, sw, whole = true)
+        rows.add(r)
+        sw.setOnCheckedChangeListener { _, on -> if (!updating) onToggle(r, on) }
+    }
+
+    private fun showCard(c: Card) {
+        val open = c.open || (query.isNotBlank() && c.helpers.any { it.name.contains(query.trim(), true) })
+        c.detail.visibility = if (open) View.VISIBLE else View.GONE
+        c.arrow.text = if (open) "▲" else "▼"
+        val all = listOf(c.mod) + c.helpers
+        val on = all.count { state[it.file] == true }
+        val bytes = all.sumOf { it.size }
+        val st = when {
+            on == all.size -> "켜짐"
+            on == 0 -> "꺼짐"
+            state[c.mod.file] != true -> "모드 꺼짐 · 도우미 ${on}개 켜짐"
+            else -> "일부 꺼짐 (도우미 ${all.size - on}개 꺼짐)"
+        }
+        c.status.text = "$st · ${mb(bytes)}" + if (c.helpers.isNotEmpty()) " · 도우미 ${c.helpers.size}개" else ""
+    }
+
+    /** 전체 켜기 / 전체 비활성: 모드와 그 도우미를 같이 (다른 켜진 모드가 쓰는 도우미는 남김) */
+    private fun setWhole(m: ModTools.ModEntry, on: Boolean) {
+        if (on) {
+            val hs = helpersOf(m).filter { state[it.file] != true }
+            set(m, true); hs.forEach { set(it, true) }
+            if (hs.isNotEmpty()) toast("도우미 ${hs.size}개도 같이 켰어요")
+        } else {
+            set(m, false)
+            val off = releaseUnusedHelpers(m)
+            val kept = helpersOf(m).count { state[it.file] == true }
+            toast(buildString {
+                append("모드를 껐어요")
+                if (off > 0) append(" · 도우미 ${off}개도 같이 껐어요")
+                if (kept > 0) append(" · 다른 모드가 쓰는 도우미 ${kept}개는 남겼어요")
+            })
+        }
     }
 
     private fun smallButton(t: String, onClick: () -> Unit) = Button(this).apply {
@@ -207,15 +300,16 @@ class ModsActivity : Activity() {
         setPadding(dp(10), dp(4), dp(10), dp(4)); setOnClickListener { onClick() }
     }
 
-    private fun addRow(m: ModTools.ModEntry, parent: LinearLayout) {
+    private fun addRow(m: ModTools.ModEntry, parent: LinearLayout, label: String? = null, sharedNote: Boolean = false) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, dp(8))
+            setPadding(dp(4), dp(6), 0, dp(6))
         }
         val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        texts.addView(TextView(this).apply { text = m.name; textSize = 16f; setTypeface(typeface, Typeface.BOLD) })
-        val uses = if (isHelper(m)) 0 else m.deps.count { d -> !d.equals("Everest", true) && mods.any { it.name.equals(d, true) } }
-        val sub = listOfNotNull(mb(m.size), m.version.takeIf { it.isNotBlank() }?.let { "v$it" }, if (uses > 0) "도우미 ${uses}개 사용" else null)
+        texts.addView(TextView(this).apply { text = label ?: m.name; textSize = 15f })
+        val users = if (sharedNote) mods.filter { o -> !isHelper(o) && o != m && helpersOf(o).contains(m) } else emptyList()
+        val sub = listOfNotNull(mb(m.size), m.version.takeIf { it.isNotBlank() }?.let { "v$it" },
+            if (users.size > 1) "다른 모드도 씀: ${users.joinToString(", ") { it.name }}" else null)
         texts.addView(TextView(this).apply { text = sub.joinToString(" · "); textSize = 12f; alpha = 0.6f })
         row.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val sw = Switch(this).apply { isChecked = state[m.file] == true }
@@ -307,18 +401,9 @@ class ModsActivity : Activity() {
     /** 맵·모드를 켜고 끄면 도우미는 자동으로: 켤 때 필요한 것 켜기, 끌 때 더는 안 쓰는 것 끄기 */
     private fun onToggle(r: Row, on: Boolean) {
         val m = r.mod
-        if (!isHelper(m)) {
-            if (on) {
-                val need = missingDepsOf(m)
-                set(m, true); need.forEach { set(it, true) }
-                if (need.isNotEmpty()) toast("필요한 도우미 ${need.size}개도 같이 켰어요")
-            } else {
-                set(m, false)
-                val off = releaseUnusedHelpers(m)
-                if (off > 0) toast("이제 안 쓰는 도우미 ${off}개도 같이 껐어요")
-            }
-            return
-        }
+        if (r.whole) { setWhole(m, on); return }
+        // 내 모드 본체를 개별로: 도우미는 그대로 두고 본체만
+        if (!isHelper(m)) { set(m, on); return }
         // 도우미를 직접 바꿀 때만 묻는다
         if (!on) {
             val deps = dependentsOf(m)
@@ -367,7 +452,8 @@ class ModsActivity : Activity() {
 
     private fun set(m: ModTools.ModEntry, on: Boolean) {
         state[m.file] = on
-        rows.firstOrNull { it.mod == m }?.let { r ->
+        // 같은 모드가 여러 카드에 있을 수 있어서 전부 맞춘다
+        rows.filter { it.mod == m }.forEach { r ->
             if (r.sw.isChecked != on) { updating = true; r.sw.isChecked = on; updating = false }
         }
         updateSummary()
@@ -380,11 +466,12 @@ class ModsActivity : Activity() {
 
     private fun filter() {
         val q = query.trim()
-        for (r in rows) {
-            val show = q.isEmpty() || r.mod.name.contains(q, true) || r.mod.file.contains(q, true)
-            r.view.visibility = if (show) View.VISIBLE else View.GONE
+        for (c in cards) {
+            val show = q.isEmpty() || c.mod.name.contains(q, true) || c.mod.file.contains(q, true) ||
+                c.helpers.any { it.name.contains(q, true) }
+            c.view.visibility = if (show) View.VISIBLE else View.GONE
+            showCard(c)
         }
-        showHelpers()
     }
 
     private fun updateSummary() {
@@ -408,7 +495,7 @@ class ModsActivity : Activity() {
             saveBar.visibility = if (n > 0) View.VISIBLE else View.GONE
             playBar.visibility = if (n > 0) View.GONE else View.VISIBLE
         }
-        showHelpers()
+        cards.forEach { showCard(it) }
     }
 
     private fun save(): Boolean {
