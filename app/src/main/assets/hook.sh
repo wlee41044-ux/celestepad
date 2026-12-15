@@ -24,8 +24,64 @@ WANT_EVEREST=0
 has_everest() { [ -f "$GAME/Celeste.dll" ] || [ -f "$GAME/Everest.dll" ]; }
 if [ ${#PENDING[@]} -gt 0 ] && ! has_everest; then WANT_EVEREST=1; fi
 
+# ── 모드 켜기/끄기 적용 + 설치된 모드 목록 내보내기 (매번, 빠름) ──
+sync_mods() {
+  local MODS="$GAME/Mods"; [ -d "$MODS" ] || return 0
+  if [ -f "$Q/blacklist.set" ]; then
+    { echo "# CelestePad가 관리하는 목록 (여기 적힌 모드는 로드하지 않음)"; grep -v '^[[:space:]]*$' "$Q/blacklist.set"; } > "$MODS/blacklist.txt"
+    rm -f "$Q/blacklist.set"; echo "켜기/끄기 적용"
+  fi
+  python3 - "$MODS" "$Q" <<'PY' || echo "목록 내보내기 실패"
+import json, os, re, sys, zipfile
+mods, q = sys.argv[1], sys.argv[2]
+cache_p = os.path.join(q, ".modcache.json")
+try: cache = json.load(open(cache_p))
+except Exception: cache = {}
+def parse(text):
+    name = re.search(r"^\s*-?\s*Name:\s*['\"]?([^'\"\n#]+)", text, re.M)
+    ver = re.search(r"^\s*Version:\s*['\"]?([^'\"\n#]+)", text, re.M)
+    deps = []
+    m = re.search(r"^(\s*)Dependencies:\s*\n((?:\1\s+.*\n?)*)", text, re.M)
+    if m: deps = [d.strip() for d in re.findall(r"Name:\s*['\"]?([^'\"\n#]+)", m.group(2))]
+    return (name.group(1).strip() if name else None, ver.group(1).strip() if ver else "", deps)
+bl = set()
+try:
+    for line in open(os.path.join(mods, "blacklist.txt"), encoding="utf-8", errors="ignore"):
+        line = line.strip()
+        if line and not line.startswith("#"): bl.add(line)
+except Exception: pass
+out, newcache = [], {}
+for f in sorted(os.listdir(mods), key=str.lower):
+    p = os.path.join(mods, f)
+    if f.startswith((".", "_")) or f in ("Cache",) : continue
+    is_zip = f.lower().endswith(".zip") and os.path.isfile(p)
+    if not is_zip and not os.path.isdir(p): continue
+    st = os.stat(p); key = f"{f}|{st.st_size}|{int(st.st_mtime)}"
+    if key in cache: info = cache[key]
+    else:
+        text = ""
+        try:
+            if is_zip:
+                with zipfile.ZipFile(p) as z:
+                    n = next((n for n in z.namelist() if n.lower() in ("everest.yaml", "everest.yml")), None)
+                    if n: text = z.read(n).decode("utf-8", "ignore")
+            else:
+                for n in ("everest.yaml", "everest.yml"):
+                    if os.path.exists(os.path.join(p, n)): text = open(os.path.join(p, n), encoding="utf-8", errors="ignore").read(); break
+        except Exception: pass
+        nm, ver, deps = parse(text) if text else (None, "", [])
+        info = {"name": nm or os.path.splitext(f)[0], "version": ver, "deps": deps, "size": st.st_size}
+    newcache[key] = info
+    out.append({"file": f, "enabled": f not in bl, **info})
+json.dump(newcache, open(cache_p, "w"))
+json.dump({"mods": out}, open(os.path.join(q, "mods.json.tmp"), "w"), ensure_ascii=False)
+os.replace(os.path.join(q, "mods.json.tmp"), os.path.join(q, "mods.json"))
+print(f"모드 목록: {len(out)}개 (꺼짐 {sum(not m['enabled'] for m in out)}개)")
+PY
+}
+
 if [ ${#PENDING[@]} -eq 0 ] && [ $WANT_EVEREST -eq 0 ]; then
-  echo "할 일 없음"; rm -f "$Q/status.txt"; exit 0
+  sync_mods; rm -f "$Q/status.txt"; echo "===== 훅 끝 ====="; exit 0
 fi
 
 install_everest() {
@@ -117,6 +173,7 @@ for z in "${PENDING[@]}"; do
     rm -f "$MODS/$name.tmp"; echo "복사 실패: $name"
   fi
 done
+sync_mods
 status "done"
 echo "===== 훅 끝 ====="
 exit 0

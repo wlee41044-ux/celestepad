@@ -77,7 +77,7 @@ class ModInstallService : Service() {
         try {
             while (true) {
                 val job = queue.poll() ?: break
-                if (!hasAllFiles(this)) {
+                if (!Perms.files(this)) {
                     finalNote("모드 설치 실패", "모든 파일 접근 권한이 필요해요. 앱에서 허용해 주세요.", openMain())
                     queue.clear(); break
                 }
@@ -354,7 +354,7 @@ class ModInstallService : Service() {
                 if (seenAt == 0L) seenAt = now
                 when {
                     s == "done" -> {
-                        finalNote("모드 설치 완료!", "게임에서 '빠진 모드 설치'가 뜨면 눌러 주세요", openMain()); return
+                        finalNote("모드 설치 완료!", "게임에서 '빠진 모드 설치'가 뜨면 눌러 주세요 · 눌러서 설치된 모드 보기", openMods()); return
                     }
                     s.startsWith("error:") -> {
                         val msg = s.removePrefix("error:").trim()
@@ -400,6 +400,11 @@ class ModInstallService : Service() {
         this, 20, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
 
+    private fun openMods() = PendingIntent.getActivity(
+        this, 25, Intent(this, ModsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
     private fun guidePi(reason: String, msg: String? = null): PendingIntent {
         val i = Intent(this, GuideActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -427,10 +432,6 @@ class ModInstallService : Service() {
         val STATUS: File get() = File(DIR, "status.txt")
         val LOG: File get() = File(DIR, "hook.log")
         val EVEREST_REQUEST: File get() = File(DIR, "everest.request")
-
-        fun hasAllFiles(c: Context): Boolean =
-            if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
-            else c.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
         /** 앱 안의 hook.sh를 Download/CelestePad/hook.sh에 덮어쓴다 */
         fun writeHook(c: Context): Boolean = try {

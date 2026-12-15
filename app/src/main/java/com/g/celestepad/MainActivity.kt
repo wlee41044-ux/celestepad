@@ -2,6 +2,11 @@ package com.g.celestepad
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.MotionEvent
+import android.widget.FrameLayout
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
@@ -25,7 +30,11 @@ import rikka.shizuku.Shizuku
 
 class MainActivity : Activity() {
     private lateinit var root: LinearLayout
-    private lateinit var status: TextView
+    private lateinit var notice: TextView
+    private lateinit var permCard: LinearLayout
+    private lateinit var permOk: TextView
+    private val permRows = HashMap<Perms.P, View>()
+    private val gated = ArrayList<Gated>()
     private lateinit var toggleBtn: Button
     private lateinit var gamepadCb: CheckBox
     private lateinit var modStatus: TextView
@@ -35,19 +44,42 @@ class MainActivity : Activity() {
     private val binderListener = Shizuku.OnBinderReceivedListener { runOnUiThread { refresh() } }
     private val deadListener = Shizuku.OnBinderDeadListener { runOnUiThread { refresh() } }
 
+    /** 권한이 없으면 막아 두는 버튼·체크박스. 막힌 동안 누르면 감싼 Gate가 클릭을 받는다 */
+    private class Gate(c: Context) : FrameLayout(c) {
+        var blocked = false
+        override fun onInterceptTouchEvent(ev: MotionEvent?) = blocked
+    }
+    private class Gated(val gate: Gate, val view: TextView, val label: () -> String, val needs: List<Perms.P>)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
         Shizuku.addRequestPermissionResultListener(permListener)
         Shizuku.addBinderReceivedListenerSticky(binderListener)
         Shizuku.addBinderDeadListener(deadListener)
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+        if (!Perms.notif(this)) Perms.request(this, Perms.P.NOTIF)
         buildUi()
+        showNotice(intent)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        showNotice(intent)
     }
 
     override fun onResume() { super.onResume(); refresh() }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        refresh()
+    }
+
+    private fun showNotice(i: Intent?) {
+        val msg = i?.getStringExtra(EXTRA_NOTICE)
+        if (msg.isNullOrBlank()) return
+        notice.text = "⚠ $msg"
+        notice.visibility = View.VISIBLE
+    }
 
     override fun onDestroy() {
         Shizuku.removeRequestPermissionResultListener(permListener)
@@ -68,37 +100,92 @@ class MainActivity : Activity() {
         text = t; isAllCaps = false; setOnClickListener { onClick() }
     }.also { parent.addView(it) }
 
+    /** 권한이 필요한 버튼·체크박스를 Gate로 감싸서 넣는다 */
+    private fun <T : TextView> gate(v: T, needs: List<Perms.P>, parent: LinearLayout = root, weight: Float = 0f, label: () -> String = { v.text.toString() }): T {
+        val g = Gate(this)
+        g.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        g.setOnClickListener {
+            val miss = Perms.missing(this, needs)
+            if (miss.isNotEmpty()) {
+                toast("${miss.first().label} 권한이 필요해요")
+                Perms.request(this, miss.first())
+            }
+        }
+        if (weight > 0f) parent.addView(g, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight))
+        else parent.addView(g)
+        gated.add(Gated(g, v, label, needs))
+        return v
+    }
+
+    private fun gatedButton(t: String, needs: List<Perms.P>, parent: LinearLayout = root, label: () -> String = { t }, onClick: () -> Unit) =
+        gate(Button(this).apply { text = t; isAllCaps = false; setOnClickListener { onClick() } }, needs, parent,
+            if (parent === root) 0f else 1f, label)
+
+    private fun buildPermCard() {
+        notice = TextView(this).apply {
+            textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.BLACK); visibility = View.GONE
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply { setColor(Color.rgb(255, 204, 0)); cornerRadius = dp(10).toFloat() }
+        }
+        root.addView(notice, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        })
+
+        permCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(12))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(30, 255, 255, 255)); cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.argb(90, 255, 204, 0))
+            }
+        }
+        root.addView(permCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(10)
+        })
+        permCard.addView(TextView(this).apply { text = "권한"; textSize = 17f; setTypeface(typeface, Typeface.BOLD) })
+        for (p in Perms.P.values()) {
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(2)) }
+            box.addView(Button(this).apply {
+                text = p.button; isAllCaps = false; tag = p
+                setOnClickListener { Perms.request(this@MainActivity, p) }
+            })
+            box.addView(TextView(this).apply { text = "이게 없으면 안 되는 것: ${p.needs}"; textSize = 12f; alpha = 0.7f })
+            permCard.addView(box)
+            permRows[p] = box
+        }
+        permOk = TextView(this).apply {
+            text = "✓ 모든 권한 준비됨"; textSize = 14f; setTextColor(Color.rgb(120, 220, 140)); setPadding(0, dp(8), 0, dp(4))
+        }.also { root.addView(it) }
+    }
+
     private fun buildUi() {
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(32)) }
         setContentView(ScrollView(this).apply { addView(root) })
 
         TextView(this).apply { text = "셀레스트 패드"; textSize = 24f; setTypeface(typeface, Typeface.BOLD) }.also { root.addView(it) }
-        status = TextView(this).apply { setPadding(0, dp(8), 0, dp(8)) }.also { root.addView(it) }
+        buildPermCard()
 
-        button("Shizuku 권한 요청") { requestShizuku() }
-        button("다른 앱 위에 표시 권한 열기") {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-        }
-        toggleBtn = button("컨트롤러 켜기") { toggle() }
-        CheckBox(this).apply {
+        header("컨트롤러")
+        toggleBtn = gatedButton("컨트롤러 켜기", Perms.CONTROLLER,
+            label = { if (OverlayService.running) "컨트롤러 끄기" else "컨트롤러 켜기" }) { toggle() }
+        gate(CheckBox(this).apply {
             text = "컨트롤러를 켜면 셀레스트도 자동 실행"; isChecked = Prefs.autoLaunch
             setOnCheckedChangeListener { _, c -> Prefs.autoLaunch = c }
-        }.also { root.addView(it) }
-        button("버튼 배치 편집") { startActivity(Intent(this, EditorActivity::class.java)) }
+        }, Perms.CONTROLLER)
+        gatedButton("버튼 배치 편집", Perms.CONTROLLER) { startActivity(Intent(this, EditorActivity::class.java)) }
         note("게임 중에는 화면 위쪽 가운데 ⚙를 누르면 게임 위에서 바로 편집할 수 있어요.")
 
         header("모드 자동 설치")
         modStatus = TextView(this).apply { setPadding(0, 0, 0, dp(4)) }.also { root.addView(it) }
-        button("모든 파일 접근 권한 열기") { openAllFilesAccess() }
+        val files = listOf(Perms.P.FILES)
+        gatedButton("설치된 모드 관리", files) { startActivity(Intent(this, ModsActivity::class.java)) }
         button("스팀 실행 옵션 복사") { ModTools.copyLaunchOption(this) }
-        button("Everest 설치·업데이트 예약") { requestEverest() }
+        gatedButton("Everest 설치·업데이트 예약", files) { requestEverest() }
         val modRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }.also { root.addView(it) }
-        button("훅 파일 다시 쓰기", modRow) {
-            if (!ModInstallService.hasAllFiles(this)) { toast("모든 파일 접근 권한이 필요해요"); return@button }
+        gatedButton("훅 파일 다시 쓰기", files, modRow) {
             toast(if (ModInstallService.writeHook(this)) "hook.sh를 다시 썼어요" else "hook.sh 쓰기 실패")
             refresh()
         }
-        button("설치 기록 보기", modRow) { ModTools.showLog(this) }
+        gatedButton("설치 기록 보기", files, modRow) { ModTools.showLog(this) }
         note("GameBanana 모드 페이지에서 공유 → 셀레스트 패드, 또는 1-click install 버튼을 누르면 받아서 게임 실행까지 자동으로 해요. 처음 한 번만 위 실행 옵션을 스팀에 넣어 주세요.")
 
         header("홈 화면 \"셀레스트\" 아이콘")
@@ -111,10 +198,10 @@ class MainActivity : Activity() {
             Prefs.launchUri = uriEdit.text.toString()
             startActivity(Intent(this, LaunchActivity::class.java))
         }
-        CheckBox(this).apply {
+        gate(CheckBox(this).apply {
             text = "실행할 때 컨트롤러도 같이 켜기"; isChecked = Prefs.launchWithPad
             setOnCheckedChangeListener { _, c -> Prefs.launchWithPad = c }
-        }.also { root.addView(it) }
+        }, Perms.CONTROLLER)
 
         header("동작 키 설정")
         note("버튼은 '점프', '대시' 같은 동작으로 만들어져 있어서, 여기서 키를 바꾸면 모든 버튼이 따라가요.")
@@ -163,7 +250,7 @@ class MainActivity : Activity() {
         TextView(this).apply {
             textSize = 14f
             text = """
-                1. Shizuku를 켜고 위 두 권한을 허용
+                1. 맨 위 '권한' 카드에 보이는 권한을 모두 허용 (Shizuku는 먼저 켜 두기)
                 2. '컨트롤러 켜기' 후 드로이드덱에서 셀레스트 실행 (드로이드덱 터치 컨트롤은 끄기)
                 3. 화면 위 ⚙: 누르면 배치 편집, 길게 누르면 숨기기·끄기 메뉴 (숨긴 동안 ◎ 누르면 다시 표시)
                 4. 편집 화면: 끌어서 이동, 두 손가락으로 크기, 한 번 탭하면 세부 설정 (꾹 누르거나 끌면 안 뜸)
@@ -205,21 +292,7 @@ class MainActivity : Activity() {
             startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_RELOAD))
     }
 
-    private fun openAllFilesAccess() {
-        if (Build.VERSION.SDK_INT < 30) {
-            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE), 3)
-            return
-        }
-        try {
-            startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
-        } catch (_: Throwable) {
-            try { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
-            catch (t: Throwable) { toast("설정 화면을 못 열었어요: $t") }
-        }
-    }
-
     private fun requestEverest() {
-        if (!ModInstallService.hasAllFiles(this)) { toast("모든 파일 접근 권한이 필요해요"); return }
         if (!ModInstallService.writeHook(this)) { toast("hook.sh 쓰기 실패"); return }
         try {
             ModInstallService.EVEREST_REQUEST.createNewFile()
@@ -230,44 +303,46 @@ class MainActivity : Activity() {
         toast("게임을 켜면서 Everest를 설치해요 (알림에서 진행 상황 확인)")
     }
 
-    private fun requestShizuku() {
-        try {
-            when {
-                !Shizuku.pingBinder() -> toast("Shizuku 앱에서 먼저 서비스를 시작해 주세요")
-                Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED -> toast("이미 허용됨")
-                Shizuku.shouldShowRequestPermissionRationale() -> toast("Shizuku 앱의 '권한 관리'에서 직접 허용해 주세요")
-                else -> Shizuku.requestPermission(1)
-            }
-        } catch (t: Throwable) { toast("Shizuku 오류: $t") }
-    }
-
     private fun toggle() {
         if (OverlayService.running) {
             stopService(Intent(this, OverlayService::class.java))
         } else {
-            if (!Settings.canDrawOverlays(this)) { toast("'다른 앱 위에 표시' 권한이 필요해요"); return }
+            if (!Perms.overlay(this)) { toast("'다른 앱 위에 표시' 권한이 필요해요"); return }
             if (!Injector.ready()) { toast("Shizuku 권한이 필요해요"); return }
             startForegroundService(Intent(this, OverlayService::class.java).putExtra(OverlayService.EXTRA_LAUNCH, Prefs.autoLaunch))
         }
         root.postDelayed({ refresh() }, 400)
     }
 
+    /** 권한을 다시 검사해서 권한 카드와 막힌 버튼들을 바로 갱신 */
     private fun refresh() {
-        if (!::status.isInitialized) return
-        val shizuku = try {
-            when {
-                !Shizuku.pingBinder() -> "꺼짐 ✗"
-                Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED -> "준비됨 ✓"
-                else -> "권한 필요 ✗"
-            }
-        } catch (_: Throwable) { "꺼짐 ✗" }
-        val overlay = if (Settings.canDrawOverlays(this)) "허용됨 ✓" else "필요 ✗"
-        status.text = "Shizuku: $shizuku\n다른 앱 위에 표시: $overlay"
-        val files = ModInstallService.hasAllFiles(this)
+        if (!::permCard.isInitialized) return
+        val missing = Perms.P.values().filter { !Perms.has(this, it) }
+        for ((p, v) in permRows) v.visibility = if (p in missing) View.VISIBLE else View.GONE
+        (permRows[Perms.P.SHIZUKU]?.let { (it as LinearLayout).getChildAt(0) as Button })?.text =
+            if (Perms.shizukuRunning()) Perms.P.SHIZUKU.button else "${Perms.P.SHIZUKU.button} (Shizuku 앱이 꺼져 있어요)"
+        permCard.visibility = if (missing.isEmpty()) View.GONE else View.VISIBLE
+        permOk.visibility = if (missing.isEmpty()) View.VISIBLE else View.GONE
+        if (Perms.files(this) && notice.visibility == View.VISIBLE && notice.text.contains("모든 파일")) notice.visibility = View.GONE
+
+        for (g in gated) {
+            // 켜져 있는 컨트롤러를 끄는 건 권한과 상관없이 허용
+            val miss = if (g.view === toggleBtn && OverlayService.running) emptyList() else Perms.missing(this, g.needs)
+            val ok = miss.isEmpty()
+            g.view.isEnabled = ok
+            g.view.alpha = if (ok) 1f else 0.4f
+            g.gate.blocked = !ok
+            g.view.text = if (ok) g.label() else "${g.label()} (${miss.joinToString(", ") { it.label }} 권한 필요)"
+        }
+
+        val files = Perms.files(this)
         val pending = if (files) "${ModInstallService.pendingCount()}개" else "-"
-        modStatus.text = "모든 파일 접근: ${if (files) "허용됨 ✓" else "필요 ✗"}\n대기 중인 모드: $pending"
-        toggleBtn.text = if (OverlayService.running) "컨트롤러 끄기" else "컨트롤러 켜기"
+        modStatus.text = if (files) "대기 중인 모드: $pending" else "모든 파일 접근 권한이 있어야 모드 기능을 쓸 수 있어요"
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+
+    companion object {
+        const val EXTRA_NOTICE = "notice"
+    }
 }

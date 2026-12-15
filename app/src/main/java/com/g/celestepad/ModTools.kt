@@ -5,11 +5,14 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Typeface
 import android.view.View
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONObject
+import java.io.File
 
 /** MainActivity와 GuideActivity가 같이 쓰는 모드 설치 도구 */
 object ModTools {
@@ -33,7 +36,7 @@ object ModTools {
     }
 
     fun showLog(a: Activity) {
-        if (!ModInstallService.hasAllFiles(a)) {
+        if (!Perms.files(a)) {
             Toast.makeText(a, "모든 파일 접근 권한이 필요해요", Toast.LENGTH_SHORT).show(); return
         }
         val pad = (16 * a.resources.displayMetrics.density).toInt()
@@ -45,5 +48,68 @@ object ModTools {
         AlertDialog.Builder(a).setTitle("설치 기록 (hook.log)").setView(sv)
             .setPositiveButton("닫기", null).show()
         sv.post { sv.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    // ── 설치된 모드 목록 / 켜기·끄기 ───────────────────────────
+    /** 훅이 게임 실행 때 내보내는 설치된 모드 목록 */
+    val MODS_JSON: File get() = File(ModInstallService.DIR, "mods.json")
+    /** 다음 실행 때 Mods/blacklist.txt가 될 내용 (끌 모드 파일명, 한 줄에 하나) */
+    val BLACKLIST_SET: File get() = File(ModInstallService.DIR, "blacklist.set")
+
+    data class ModEntry(
+        val file: String,
+        val name: String,
+        val version: String,
+        val deps: List<String>,
+        val size: Long,
+        val enabled: Boolean,
+    )
+
+    /** mods.json을 읽는다. 없거나 깨졌으면 null */
+    fun readMods(): List<ModEntry>? {
+        val f = MODS_JSON
+        if (!f.exists()) return null
+        return try {
+            val arr = JSONObject(f.readText()).optJSONArray("mods") ?: return emptyList()
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val file = o.optString("file").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val d = o.optJSONArray("deps")
+                ModEntry(
+                    file = file,
+                    name = o.optString("name").ifBlank { file.removeSuffix(".zip") },
+                    version = o.optString("version"),
+                    deps = if (d == null) emptyList() else (0 until d.length()).map { d.optString(it).trim() }.filter { it.isNotEmpty() },
+                    size = o.optLong("size", 0L),
+                    enabled = o.optBoolean("enabled", true),
+                )
+            }
+        } catch (_: Throwable) { null }
+    }
+
+    fun modsJsonTime(): Long = MODS_JSON.takeIf { it.exists() }?.lastModified() ?: 0L
+
+    /** 아직 적용 안 된 blacklist.set (없으면 null) */
+    fun readBlacklistSet(): Set<String>? = try {
+        BLACKLIST_SET.takeIf { it.exists() }?.readLines()?.map { it.trim() }?.filter { it.isNotEmpty() && !it.startsWith("#") }?.toSet()
+    } catch (_: Throwable) { null }
+
+    /** 꺼진 모드 파일명을 줄마다 저장 (모두 켜짐이면 빈 파일) */
+    fun writeBlacklistSet(off: Collection<String>): Boolean = try {
+        ModInstallService.DIR.mkdirs()
+        val tmp = File(ModInstallService.DIR, "blacklist.set.tmp")
+        tmp.writeText(off.sorted().joinToString("") { "$it\n" })
+        BLACKLIST_SET.delete()
+        tmp.renameTo(BLACKLIST_SET)
+    } catch (_: Throwable) { false }
+
+    /** 다음 실행 때 들어갈 (받아 둔) 모드 zip 이름들 */
+    fun pendingZips(): List<String> =
+        ModInstallService.MODS.listFiles { f -> f.isFile && f.name.lowercase().endsWith(".zip") }
+            ?.map { it.name }?.sorted() ?: emptyList()
+
+    /** 홈 "셀레스트" 아이콘과 같은 방식으로 게임 실행 (컨트롤러 같이 켜기 설정 따름) */
+    fun launchGame(c: Context) {
+        c.startActivity(Intent(c, LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }

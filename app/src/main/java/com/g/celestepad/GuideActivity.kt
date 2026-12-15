@@ -99,7 +99,7 @@ class GuideActivity : Activity() {
     }
 
     private fun relaunch() {
-        if (ModInstallService.hasAllFiles(this)) try { ModInstallService.STATUS.delete() } catch (_: Throwable) {}
+        if (Perms.files(this)) try { ModInstallService.STATUS.delete() } catch (_: Throwable) {}
         if (Launcher.openGame(this)) {
             startForegroundService(Intent(this, ModInstallService::class.java).putExtra(ModInstallService.EXTRA_WATCH, true))
             finish()

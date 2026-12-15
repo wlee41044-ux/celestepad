@@ -37,9 +37,12 @@ class ShareActivity : Activity() {
             }
         }
 
-        if (!ModInstallService.hasAllFiles(this)) {
+        if (!Perms.files(this)) {
             toast("모드를 받으려면 '모든 파일 접근' 권한이 필요해요")
-            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            startActivity(
+                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(MainActivity.EXTRA_NOTICE, "공유 설치에는 모든 파일 접근 권한이 필요해요")
+            )
             return
         }
         if (modId == null && url == null) {

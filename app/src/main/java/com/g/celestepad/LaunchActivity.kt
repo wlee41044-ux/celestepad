@@ -5,7 +5,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.widget.Toast
 import rikka.shizuku.Shizuku
 
@@ -22,8 +21,8 @@ class LaunchActivity : Activity() {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
 
-        if (!Prefs.launchWithPad || OverlayService.running || !Settings.canDrawOverlays(this)) {
-            if (Prefs.launchWithPad && !Settings.canDrawOverlays(this)) toast("다른 앱 위에 표시 권한이 없어서 컨트롤러 없이 실행해요")
+        if (!Prefs.launchWithPad || OverlayService.running || !Perms.overlay(this)) {
+            if (Prefs.launchWithPad && !Perms.overlay(this)) toast("다른 앱 위에 표시 권한이 없어서 컨트롤러 없이 실행해요")
             launchGame()
             return
         }
