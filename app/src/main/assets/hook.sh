@@ -9,6 +9,25 @@ exec >>"$LOG" 2>&1
 echo "===== $(date '+%F %T') 훅 시작 ====="
 status() { echo "$*" > "$Q/status.txt"; echo "[상태] $*"; }
 
+# ── 앱의 "실행 옵션 확인하기": 훅이 돌았다는 표시만 남기고 게임은 켜지 않고 끝낸다 ──
+# 10분 넘게 남아 있던 요청(앱이 확인하다 꺼진 경우)은 무시하고 평소처럼 게임을 켠다
+if [ -f "$Q/verify.request" ] && [ $(( $(date +%s) - $(stat -c %Y "$Q/verify.request" 2>/dev/null || echo 0) )) -gt 600 ]; then
+  rm -f "$Q/verify.request"; echo "오래된 확인 요청 무시"
+fi
+if [ -f "$Q/verify.request" ]; then
+  rm -f "$Q/verify.request"
+  date +%s > "$Q/verify.ok"
+  echo "실행 옵션 확인 완료 — 게임은 켜지 않고 끝냄"
+  # 부모가 실행 옵션의 bash -c(hook.sh를 부른 것)일 때만 끝내서 게임 실행(exec)을 막는다
+  if tr '\0' ' ' < "/proc/$PPID/cmdline" 2>/dev/null | grep -q "CelestePad/hook.sh"; then
+    echo "===== 훅 끝 (확인 모드) ====="
+    kill -TERM "$PPID" 2>/dev/null
+  else
+    echo "부모 프로세스가 실행 옵션이 아니라서 게임은 그대로 켜짐"
+  fi
+  exit 0
+fi
+
 GAME=""
 for d in "$PWD" "$HOME/.local/share/Steam/steamapps/common/Celeste" "$HOME/.steam/steam/steamapps/common/Celeste"; do
   [ -f "$d/Celeste.exe" ] || [ -f "$d/orig/Celeste.exe" ] && { GAME="$d"; break; }

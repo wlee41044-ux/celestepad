@@ -36,6 +36,21 @@ class SetupActivity : Activity() {
     private lateinit var root: LinearLayout
     private var page = 0
 
+    // "실행 옵션 확인하기": 0 = 안 함, 1 = 확인 중, 2 = 실패(시간 초과)
+    private var verify = 0
+    private var verifyStart = 0L
+    private val h = android.os.Handler(android.os.Looper.getMainLooper())
+    private val poll = object : Runnable {
+        override fun run() {
+            if (verify != 1) return
+            if (VERIFY_OK.exists()) { verifyPassed(); return }
+            if (System.currentTimeMillis() - verifyStart > VERIFY_TIMEOUT) {
+                verify = 2; VERIFY_REQ.delete(); render(); return
+            }
+            h.postDelayed(this, 1000)
+        }
+    }
+
     private val binderListener = Shizuku.OnBinderReceivedListener { runOnUiThread { render() } }
     private val deadListener = Shizuku.OnBinderDeadListener { runOnUiThread { render() } }
     private val permListener = Shizuku.OnRequestPermissionResultListener { _, _ -> runOnUiThread { render() } }
@@ -55,7 +70,11 @@ class SetupActivity : Activity() {
 
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putInt("page", page) }
 
-    override fun onResume() { super.onResume(); render() }
+    override fun onResume() {
+        super.onResume()
+        if (verify == 1 && VERIFY_OK.exists()) { verifyPassed(); return }
+        render()
+    }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
@@ -63,6 +82,9 @@ class SetupActivity : Activity() {
     }
 
     override fun onDestroy() {
+        h.removeCallbacksAndMessages(null)
+        // 확인하다 말고 나가면 다음 게임 실행이 막히지 않게 요청을 지운다
+        if (verify == 1) try { VERIFY_REQ.delete() } catch (_: Throwable) {}
         try {
             Shizuku.removeBinderReceivedListener(binderListener)
             Shizuku.removeBinderDeadListener(deadListener)
@@ -101,10 +123,32 @@ class SetupActivity : Activity() {
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(6)
             })
-            if (!steamDone()) box.addView(Button(this).apply {
-                text = "넣었어요"; isAllCaps = false; alpha = 0.85f
-                setOnClickListener { Prefs.steamOptDone = true; render() }
-            })
+            if (!steamDone() && Perms.files(this)) {
+                box.addView(TextView(this).apply {
+                    textSize = 13f; setPadding(0, dp(8), 0, 0)
+                    text = when (verify) {
+                        1 -> "⏳ 셀레스트를 켜서 확인하는 중… (확인되면 셀레스트는 자동으로 꺼져요)"
+                        2 -> "✗ 확인이 안 됐어요. 실행 옵션이 아직 없거나, 게임이 안 켜졌어요.\n" +
+                            "실행 옵션 칸에 위 글이 그대로 들어갔는지 보고 다시 확인해 주세요. " +
+                            "DroidDeck 세션이 일시 중지돼 있으면 알림에서 '재개'를 눌러 주세요."
+                        else -> "붙여 넣었으면 아래 버튼으로 확인해요. 셀레스트를 잠깐 켰다가, 확인되면 자동으로 꺼요."
+                    }
+                    if (verify == 2) setTextColor(Color.rgb(255, 150, 130))
+                })
+                if (verify != 1) box.addView(Button(this).apply {
+                    text = if (verify == 2) "다시 확인하기" else "넣었어요 · 셀레스트 켜서 확인하기"; isAllCaps = false
+                    setOnClickListener { startVerify() }
+                }) else box.addView(Button(this).apply {
+                    text = "확인 취소"; isAllCaps = false; alpha = 0.8f
+                    setOnClickListener { verify = 0; VERIFY_REQ.delete(); render() }
+                })
+                if (verify == 2) box.addView(Button(this).apply {
+                    text = "게임이 안 켜질 때 안내 보기"; isAllCaps = false; alpha = 0.85f
+                    setOnClickListener {
+                        startActivity(Intent(this@SetupActivity, GuideActivity::class.java).putExtra(GuideActivity.EXTRA_REASON, "waiting"))
+                    }
+                })
+            }
         }) {
             ModTools.copyLaunchOption(this)
             ModTools.openDroidDeck(this)
@@ -112,6 +156,33 @@ class SetupActivity : Activity() {
     )
 
     private fun steamDone() = Prefs.steamOptDone || (Perms.files(this) && ModInstallService.LOG.exists())
+
+    /** 확인 요청 파일을 두고 셀레스트를 켠다. 훅이 돌면 verify.ok를 남기고 게임을 켜지 않고 끝낸다 */
+    private fun startVerify() {
+        if (!Perms.files(this)) { toast("모든 파일 접근 권한이 먼저 필요해요"); return }
+        if (!ModInstallService.writeHook(this)) { toast("hook.sh 쓰기 실패"); return }
+        try {
+            VERIFY_OK.delete()
+            VERIFY_REQ.createNewFile()
+        } catch (t: Throwable) { toast("확인 파일 만들기 실패: $t"); return }
+        verify = 1; verifyStart = System.currentTimeMillis()
+        render()
+        h.removeCallbacks(poll); h.postDelayed(poll, 1000)
+        // 컨트롤러는 켜지 않고 게임만 실행
+        if (!Launcher.openGame(this)) { verify = 2; VERIFY_REQ.delete(); render() }
+    }
+
+    private fun verifyPassed() {
+        verify = 0
+        VERIFY_OK.delete(); VERIFY_REQ.delete()
+        Prefs.steamOptDone = true
+        // 확인 화면으로 돌아온다 (다른 앱 위에 표시 권한이 있으면 바로 앞으로 옴)
+        try {
+            startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        } catch (_: Throwable) {}
+        Toast.makeText(applicationContext, "✓ 실행 옵션이 확인됐어요! 셀레스트는 자동으로 껐어요", Toast.LENGTH_LONG).show()
+        render()
+    }
 
     // ── 화면 그리기 ──────────────────────────────────────────────
     private fun render() {
@@ -248,6 +319,9 @@ class SetupActivity : Activity() {
 
     companion object {
         private const val SHIZUKU_PKG = "moe.shizuku.privileged.api"
+        private const val VERIFY_TIMEOUT = 3 * 60_000L
+        private val VERIFY_REQ get() = java.io.File(ModInstallService.DIR, "verify.request")
+        private val VERIFY_OK get() = java.io.File(ModInstallService.DIR, "verify.ok")
         private val YELLOW = Color.rgb(255, 204, 0)
         private val GREEN = Color.rgb(120, 220, 140)
 
