@@ -122,6 +122,7 @@ class Element {
     var gaps = mutableListOf<Int>()                  // 예약 콤보: i단계 시작에서 i+1단계 시작까지 ms
     var holdMs = 50                                  // 예약 콤보: 각 단계 키를 누르고 있는 시간
     var overrideDir = false                          // 누르는 동안 패드 방향 무시
+    var ignoreKeys = mutableListOf<String>()         // 누르는 동안 입력을 무시할 키 (중립 점프: 좌우)
     var shape = SHAPE_CIRCLE                         // 버튼 모양: 원 / 반원(볼록한 쪽 방향)
     var priority = false                             // 다른 버튼과 겹친 자리를 누르면 이 버튼만 눌림
     var jumpHoldMs = 0                               // 점프 키 최대 누름 시간 (0 = 제한 없음, 하이퍼/버니합용)
@@ -195,6 +196,7 @@ class Element {
         put("steps", JSONArray().apply { steps.forEach { put(JSONArray(it)) } })
         put("stepLabels", JSONArray(stepLabels))
         put("resetMs", resetMs); put("overrideDir", overrideDir); put("jumpHoldMs", jumpHoldMs)
+        put("ignoreKeys", JSONArray(ignoreKeys))
         put("gaps", JSONArray(gaps)); put("holdMs", holdMs)
         put("priority", priority); put("shape", shape)
         put("deadzone", deadzone); put("diag", diag)
@@ -249,6 +251,7 @@ class Element {
             if (st != null) for (i in 0 until st.length()) steps.add(strList(st.optJSONArray(i)))
             stepLabels = strList(o.optJSONArray("stepLabels"))
             resetMs = o.optInt("resetMs", 1000); overrideDir = o.optBoolean("overrideDir", false)
+            ignoreKeys = strList(o.optJSONArray("ignoreKeys"))
             jumpHoldMs = o.optInt("jumpHoldMs", 0)
             priority = o.optBoolean("priority", false)
             shape = o.optString("shape", SHAPE_CIRCLE)

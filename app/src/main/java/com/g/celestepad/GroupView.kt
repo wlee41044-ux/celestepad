@@ -49,6 +49,9 @@ class GroupView(
         var lastUp = 0L
         val pressedStep = HashMap<Int, Int>()
 
+        // 누르는 동안 무시할 키
+        val ignoreCodes: Set<Int> = e.ignoreKeys.map { Tokens.code(it) }.toSet()
+
         // 예약 콤보: 지금 실행 중인 회차 (다시 누르면 새 회차로 바뀌어 이전 예약은 무시됨)
         var macroRun: Any? = null
 
@@ -174,7 +177,12 @@ class GroupView(
 
     private fun down(owner: Any, it: Item, codes: List<Int>) {
         held.remove(owner)?.let { releasePress(it) }
-        if (it.e.overrideDir) Injector.setSuppress(owner, allDirCodes - codes.toSet())
+        // 누르는 동안 막을 키: 방향 무시(자기 방향 빼고 전부) + 직접 고른 무시 키. 자기가 누르는 키는 막지 않는다
+        val sup = HashSet<Int>()
+        if (it.e.overrideDir) sup += allDirCodes
+        sup += it.ignoreCodes
+        sup -= codes.toSet()
+        if (sup.isNotEmpty()) Injector.setSuppress(owner, sup)
         val isDash = codes.any { c -> c in dashCodes() }
         // 대시 판정 범위로 조이스틱 방향을 먼저 바꿔 놓고 대시 키를 누른다
         if (isDash) svc.dashChanged(+1)
@@ -190,7 +198,7 @@ class GroupView(
 
     private fun up(owner: Any, it: Item) {
         held.remove(owner)?.let { releasePress(it) }
-        if (it.e.overrideDir) Injector.setSuppress(owner, null)
+        if (it.e.overrideDir || it.ignoreCodes.isNotEmpty()) Injector.setSuppress(owner, null)
     }
 
     /** 예약 콤보: 단계마다 정해진 시각에 누르고 holdMs 뒤에 뗀다. 손가락을 떼도 끝까지 실행 */
