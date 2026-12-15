@@ -92,6 +92,14 @@ object Prefs {
     var launchWithPad: Boolean
         get() = sp.getBoolean("launchWithPad", true)
         set(v) { sp.edit().putBoolean("launchWithPad", v).apply() }
+    // 처음 설치 때 설정 도우미를 끝냈는지
+    var setupDone: Boolean
+        get() = sp.getBoolean("setupDone", false)
+        set(v) { sp.edit().putBoolean("setupDone", v).apply() }
+    // 스팀 실행 옵션을 넣었다고 직접 표시했는지 (hook.log가 생기면 자동으로 완료 처리)
+    var steamOptDone: Boolean
+        get() = sp.getBoolean("steamOptDone", false)
+        set(v) { sp.edit().putBoolean("steamOptDone", v).apply() }
 
     fun loadLayout(): MutableList<Element> {
         val s = sp.getString("layout", null) ?: return Presets.standard()

@@ -87,16 +87,7 @@ class GuideActivity : Activity() {
     }
 
     // ── 동작 ────────────────────────────────────────────────────
-    private fun openDroidDeck() {
-        val pkg = try {
-            packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Prefs.launchUri)), 0)
-                ?.activityInfo?.packageName?.takeIf { it != "android" }
-        } catch (_: Throwable) { null }
-        val launch = pkg?.let { packageManager.getLaunchIntentForPackage(it) }
-        if (launch == null) { toast("DroidDeck 앱을 못 찾았어요"); return }
-        try { startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        catch (t: Throwable) { toast("DroidDeck 열기 실패: $t") }
-    }
+    private fun openDroidDeck() { ModTools.openDroidDeck(this) }
 
     private fun relaunch() {
         if (Perms.files(this)) try { ModInstallService.STATUS.delete() } catch (_: Throwable) {}

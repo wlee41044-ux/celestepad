@@ -16,6 +16,8 @@
 
     <!-- 안내 화면의 'DroidDeck 열기': 링크를 여는 앱을 찾으려면 필요 (Android 11+) -->
     <queries>
+        <!-- 설정 도우미: Shizuku 앱이 깔려 있는지 확인 -->
+        <package android:name="moe.shizuku.privileged.api" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="droiddeck" />
@@ -78,6 +80,11 @@
                 <data android:scheme="everest" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".SetupActivity"
+            android:exported="false"
+            android:label="셀레스트 패드 준비하기" />
 
         <activity
             android:name=".ModsActivity"

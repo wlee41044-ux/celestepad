@@ -32,7 +32,7 @@ sync_mods() {
     rm -f "$Q/blacklist.set"; echo "켜기/끄기 적용"
   fi
   python3 - "$MODS" "$Q" <<'PY' || echo "목록 내보내기 실패"
-import json, os, re, sys, zipfile
+import json, os, re, shutil, sys, zipfile
 mods, q = sys.argv[1], sys.argv[2]
 cache_p = os.path.join(q, ".modcache.json")
 try: cache = json.load(open(cache_p))
@@ -50,7 +50,7 @@ try:
         line = line.strip()
         if line and not line.startswith("#"): bl.add(line)
 except Exception: pass
-out, newcache = [], {}
+found, newcache = [], {}
 for f in sorted(os.listdir(mods), key=str.lower):
     p = os.path.join(mods, f)
     if f.startswith((".", "_")) or f in ("Cache",) : continue
@@ -72,7 +72,26 @@ for f in sorted(os.listdir(mods), key=str.lower):
         nm, ver, deps = parse(text) if text else (None, "", [])
         info = {"name": nm or os.path.splitext(f)[0], "version": ver, "deps": deps, "size": st.st_size}
     newcache[key] = info
-    out.append({"file": f, "enabled": f not in bl, **info})
+    found.append((st.st_mtime, f, info))
+# 중복 모드 정리: everest.yaml 이름이 같은 게 여러 개면 가장 최근 것만 두고 나머지는 Mods/_old로
+groups = {}
+for t, f, info in found: groups.setdefault(info["name"].lower(), []).append((t, f, info))
+keep = set()
+for n, items in groups.items():
+    items.sort(key=lambda x: x[0], reverse=True)
+    keep.add(items[0][1])
+    if n == "everest": keep.update(i[1] for i in items); continue
+    for t, f, info in items[1:]:
+        try:
+            os.makedirs(os.path.join(mods, "_old"), exist_ok=True)
+            dst = os.path.join(mods, "_old", f)
+            if os.path.isdir(dst): shutil.rmtree(dst)
+            elif os.path.exists(dst): os.remove(dst)
+            shutil.move(os.path.join(mods, f), dst)
+            print(f"중복 모드 치움: {f} (남긴 것: {items[0][1]})")
+        except Exception as e:
+            keep.add(f); print(f"중복 정리 실패: {f}: {e}")
+out = [{"file": f, "enabled": f not in bl, **info} for t, f, info in found if f in keep]
 json.dump(newcache, open(cache_p, "w"))
 json.dump({"mods": out}, open(os.path.join(q, "mods.json.tmp"), "w"), ensure_ascii=False)
 os.replace(os.path.join(q, "mods.json.tmp"), os.path.join(q, "mods.json"))

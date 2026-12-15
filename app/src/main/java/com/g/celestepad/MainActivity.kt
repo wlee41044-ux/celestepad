@@ -54,10 +54,11 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        // 처음 설치했으면 기능 화면 대신 설정 도우미부터
+        if (SetupActivity.openIfFirstRun(this)) { finish(); return }
         Shizuku.addRequestPermissionResultListener(permListener)
         Shizuku.addBinderReceivedListenerSticky(binderListener)
         Shizuku.addBinderDeadListener(deadListener)
-        if (!Perms.notif(this)) Perms.request(this, Perms.P.NOTIF)
         buildUi()
         showNotice(intent)
     }
@@ -82,9 +83,11 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        Shizuku.removeRequestPermissionResultListener(permListener)
-        Shizuku.removeBinderReceivedListener(binderListener)
-        Shizuku.removeBinderDeadListener(deadListener)
+        try {
+            Shizuku.removeRequestPermissionResultListener(permListener)
+            Shizuku.removeBinderReceivedListener(binderListener)
+            Shizuku.removeBinderDeadListener(deadListener)
+        } catch (_: Throwable) {}
         super.onDestroy()
     }
 
@@ -163,6 +166,7 @@ class MainActivity : Activity() {
 
         TextView(this).apply { text = "셀레스트 패드"; textSize = 24f; setTypeface(typeface, Typeface.BOLD) }.also { root.addView(it) }
         buildPermCard()
+        button("설정 도우미 다시 보기") { startActivity(Intent(this, SetupActivity::class.java)) }
 
         header("컨트롤러")
         toggleBtn = gatedButton("컨트롤러 켜기", Perms.CONTROLLER,

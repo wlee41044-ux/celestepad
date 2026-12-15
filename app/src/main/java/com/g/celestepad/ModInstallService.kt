@@ -30,13 +30,19 @@ import java.util.zip.ZipFile
  */
 class ModInstallService : Service() {
 
-    private data class Job(val modId: String?, val url: String?, val watchOnly: Boolean)
+    private data class Job(val modId: String?, val url: String?, val watchOnly: Boolean) {
+        val key get() = modId ?: url
+    }
     private data class GbFile(val url: String, val name: String)
 
     private val queue = LinkedBlockingQueue<Job>()
     @Volatile private var worker: Thread? = null
     private lateinit var nm: NotificationManager
     private var lastNotify = 0L
+    // 중복 방지: 지금 받는 모드, 이번 작업에서 "이미 설치됨"으로 건너뛴 파일 수, 설치된 파일 이름들
+    @Volatile private var currentKey: String? = null
+    private var skippedInstalled = 0
+    private var installedFiles: Set<String> = emptySet()
     private var lastStartId = 0
     // 감시 중에 "다시 실행"이 오면 새로 줄 세우지 않고 기다리는 시간을 처음부터 다시 잰다
     @Volatile private var watching = false
@@ -60,7 +66,11 @@ class ModInstallService : Service() {
         val url = intent?.getStringExtra(EXTRA_URL)
         val watch = intent?.getBooleanExtra(EXTRA_WATCH, false) == true
         if (watch && modId == null && url == null && watching) watchRestart = true
-        else if (modId != null || url != null || watch) queue.add(Job(modId, url, watch))
+        else if (modId != null || url != null || watch) {
+            val job = Job(modId, url, watch)
+            if (!watch && (job.key == currentKey || queue.any { it.key == job.key })) toastMain("이미 받고 있는 모드예요")
+            else queue.add(job)
+        }
 
         synchronized(this) {
             lastStartId = startId
@@ -83,9 +93,10 @@ class ModInstallService : Service() {
                 }
                 if (job.watchOnly) { watchStatus(); continue }
 
+                currentKey = job.key
                 val ok = try { download(job) } catch (t: Throwable) {
                     finalNote("모드 받기 실패", "오류: ${t.message ?: t.javaClass.simpleName}", openMain()); false
-                }
+                } finally { currentKey = null }
                 // 대기 중인 다운로드가 더 있으면 다 받은 다음 한 번만 게임을 켠다
                 if (queue.any { !it.watchOnly }) continue
                 if (ok || pendingCount() > 0) launchAndWatch()
@@ -123,6 +134,9 @@ class ModInstallService : Service() {
             files = list
         }
 
+        // 마지막 게임 실행 때 이미 Mods에 있던 파일은 다시 받지 않는다
+        installedFiles = ModTools.readMods()?.map { it.file.lowercase() }?.toSet() ?: emptySet()
+        skippedInstalled = 0
         var okCount = 0
         val fails = ArrayList<String>()
         files.forEachIndexed { i, f ->
@@ -133,7 +147,11 @@ class ModInstallService : Service() {
         if (fails.isNotEmpty()) {
             finalNote("$title: ${fails.size}개 실패", fails.joinToString("\n"), openMain())
         }
-        return okCount > 0
+        if (fails.isEmpty() && okCount > 0 && okCount == skippedInstalled) {
+            finalNote("$title", "이미 설치돼 있어요 (같은 버전). 눌러서 설치된 모드 보기", openMods())
+            return false
+        }
+        return okCount - skippedInstalled > 0
     }
 
     /** (이름, 파일 목록) — 두 API를 차례로 시도 */
@@ -202,8 +220,26 @@ class ModInstallService : Service() {
         return "${f.name.ifBlank { f.url }}: $lastErr"
     }
 
+    /** 이미 Mods에 같은 파일이 있으면 true (받지 않음) */
+    private fun alreadyInstalled(name: String): Boolean =
+        name.lowercase() in installedFiles && !File(MODS, name).exists()
+
+    /** 같은 모드(파일명 앞부분이 같은)의 다른 버전 대기 파일은 지운다 → 새로 받은 것만 남김 */
+    private fun dropOtherPending(name: String) {
+        val base = groupKey(name)
+        MODS.listFiles()?.forEach { f ->
+            val n = f.name.removeSuffix(".part")
+            if (n != name && n.lowercase().endsWith(".zip") && groupKey(n) == base) f.delete()
+        }
+    }
+
+    private fun groupKey(n: String) = n.lowercase().removeSuffix(".zip").substringBefore("_")
+
     private fun fetchFile(title: String, label: String, f: GbFile): String? {
         var name = safeName(f.name)
+        if (name.isNotBlank() && alreadyInstalled(name)) {
+            progress(title, "받는 중 $label · 이미 설치됨: $name"); skippedInstalled++; return null
+        }
         var part = if (name.isNotBlank()) File(MODS, "$name.part") else null
         val resumeFrom = part?.takeIf { it.exists() }?.length() ?: 0L
 
@@ -216,6 +252,9 @@ class ModInstallService : Service() {
             if (name.isBlank()) {
                 name = safeName(fileNameFrom(conn))
                 part = File(MODS, "$name.part")
+                if (alreadyInstalled(name)) {
+                    progress(title, "받는 중 $label · 이미 설치됨: $name"); skippedInstalled++; return null
+                }
             }
             val dest = File(MODS, name)
             val append = code == 206 && resumeFrom > 0 && part!!.exists()
@@ -224,6 +263,7 @@ class ModInstallService : Service() {
 
             if (!append && dest.exists() && total > 0 && dest.length() == total) {
                 progress(title, "받는 중 $label · 이미 있음: $name")
+                dropOtherPending(name)
                 return null
             }
 
@@ -248,6 +288,7 @@ class ModInstallService : Service() {
             }
             dest.delete()
             if (!part.renameTo(dest)) { part.delete(); return "$name: 저장 실패" }
+            dropOtherPending(name)
             return null
         } finally {
             conn.disconnect()

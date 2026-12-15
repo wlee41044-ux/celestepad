@@ -108,6 +108,19 @@ object ModTools {
         ModInstallService.MODS.listFiles { f -> f.isFile && f.name.lowercase().endsWith(".zip") }
             ?.map { it.name }?.sorted() ?: emptyList()
 
+    /** 게임 링크(Prefs.launchUri)를 여는 앱 = DroidDeck을 찾아서 연다 */
+    fun openDroidDeck(c: Context): Boolean {
+        val pm = c.packageManager
+        val pkg = try {
+            pm.resolveActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Prefs.launchUri)), 0)
+                ?.activityInfo?.packageName?.takeIf { it != "android" }
+        } catch (_: Throwable) { null }
+        val launch = pkg?.let { pm.getLaunchIntentForPackage(it) }
+        if (launch == null) { Toast.makeText(c, "DroidDeck 앱을 못 찾았어요", Toast.LENGTH_SHORT).show(); return false }
+        return try { c.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }
+        catch (t: Throwable) { Toast.makeText(c, "DroidDeck 열기 실패: $t", Toast.LENGTH_SHORT).show(); false }
+    }
+
     /** 홈 "셀레스트" 아이콘과 같은 방식으로 게임 실행 (컨트롤러 같이 켜기 설정 따름) */
     fun launchGame(c: Context) {
         c.startActivity(Intent(c, LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
