@@ -8,6 +8,7 @@
 #
 #  메뉴
 #   1) Everest 설치·업데이트
+#      (2~6번은 Everest가 없으면 자동으로 먼저 설치해요)
 #   2) Strawberry Jam (딸기잼)
 #   3) 2020 Spring Collab
 #   4) 2021 Winter Collab
@@ -31,6 +32,15 @@ find_game() {
 }
 
 has_everest() { [ -f "$GAME/Celeste.dll" ] || [ -f "$GAME/Everest.dll" ]; }
+
+# 모드를 넣기 전에 Everest가 없으면 먼저 설치
+ensure_everest() {
+  has_everest && return 0
+  info "Everest가 없어서 먼저 설치할게요."
+  ( install_everest ) || { fail "Everest 설치가 안 돼서 모드 받기를 멈췄어요."; return 1; }
+  has_everest || { fail "Everest 설치 후에도 확인이 안 돼요. 화면을 캡처해서 보내 주세요."; return 1; }
+  ok "Everest 준비 완료. 이제 모드를 받을게요."
+}
 
 launch_game() {
   info "셀레스트 실행..."
@@ -156,7 +166,7 @@ PY
 
 install_gb() {   # $1 = 모드 번호, $2 = 이름
   find_game || return 1
-  has_everest || { fail "Everest가 아직 없어요. 메뉴 1번부터 해 주세요."; return 1; }
+  ensure_everest || return 1
   local MODS="$GAME/Mods"; mkdir -p "$MODS/_old"
   info "$2 파일 목록 확인 중..."
   local LIST
@@ -179,6 +189,7 @@ install_folder() {
   find_game || return 1
   local SRC="$HOME/Storage/Download/$1"
   ls "$SRC"/*.zip >/dev/null 2>&1 || { fail "$SRC 에 zip이 없어요."; return 1; }
+  ensure_everest || return 1
   mkdir -p "$GAME/Mods"
   cp -f "$SRC"/*.zip "$GAME/Mods/" && ok "$(ls "$SRC"/*.zip | wc -l)개 넣었어요 → 게임에서 빠진 모드 설치"
 }
