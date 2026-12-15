@@ -294,7 +294,15 @@ object Dialogs {
         val name = EditText(act).apply { setText(e.label); hint = "버튼에 보일 글자" }.also { root.addView(it) }
 
         act.section(root, "크기 · 묶음")
-        act.seek(root, "크기", 28, 280, e.size.toInt(), "dp") { e.size = it.toFloat() }
+        if (Prefs.unlimitedSize) {
+            // 크기 제한 해제 모드: 숫자로 직접 입력
+            act.note(root, "크기 (dp, 숫자 입력 · ${Prefs.minSize.toInt()}~${Prefs.maxSize.toInt()})")
+            EditText(act).apply {
+                setText(e.size.toInt().toString()); hint = "예: 70"
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                addTextChangedListener(watcher { t -> t.toFloatOrNull()?.let { v -> e.size = v.coerceIn(Prefs.minSize, Prefs.maxSize) } })
+            }.also { root.addView(it) }
+        } else act.seek(root, "크기", 28, 280, e.size.toInt(), "dp") { e.size = it.toFloat() }
         val groups = listOf("오른쪽 묶음", "왼쪽 묶음", "단독") to listOf("R", "L", "")
         Spinner(act).apply {
             adapter = ArrayAdapter(act, android.R.layout.simple_spinner_dropdown_item, groups.first)

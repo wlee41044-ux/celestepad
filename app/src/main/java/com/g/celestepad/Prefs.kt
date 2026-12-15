@@ -71,6 +71,12 @@ object Prefs {
     var minPressMs: Int
         get() = sp.getInt("minPressMs", 35)
         set(v) { sp.edit().putInt("minPressMs", v).apply() }
+    // 크기 제한 해제: 켜면 버튼 크기를 숫자로 자유롭게 (아주 작게/크게) 정할 수 있다
+    var unlimitedSize: Boolean
+        get() = sp.getBoolean("unlimitedSize", false)
+        set(v) { sp.edit().putBoolean("unlimitedSize", v).apply() }
+    val minSize get() = if (unlimitedSize) 4f else 28f
+    val maxSize get() = if (unlimitedSize) 2000f else 280f
     var grid: Boolean
         get() = sp.getBoolean("grid", true)
         set(v) { sp.edit().putBoolean("grid", v).apply() }

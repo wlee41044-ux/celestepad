@@ -185,7 +185,7 @@ class EditorView(ctx: Context, val els: MutableList<Element>) : View(ctx) {
     private val scale = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(d: ScaleGestureDetector): Boolean {
             val e = sel ?: return false
-            e.size = (e.size * d.scaleFactor).coerceIn(28f, 280f)
+            e.size = (e.size * d.scaleFactor).coerceIn(Prefs.minSize, Prefs.maxSize)
             invalidate(); return true
         }
     })
@@ -238,7 +238,7 @@ class EditorView(ctx: Context, val els: MutableList<Element>) : View(ctx) {
         invalidate()
     }
 
-    fun resize(d: Float) { val e = sel ?: return; e.size = (e.size + d).coerceIn(28f, 280f); invalidate() }
+    fun resize(d: Float) { val e = sel ?: return; e.size = (e.size + d).coerceIn(Prefs.minSize, Prefs.maxSize); invalidate() }
 
     fun mirror() { els.forEach { it.fx = 1f - it.fx; if (it.group == "L") it.group = "R" else if (it.group == "R") it.group = "L" }; invalidate() }
 
