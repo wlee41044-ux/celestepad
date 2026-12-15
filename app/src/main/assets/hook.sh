@@ -17,6 +17,31 @@ done
 if [ -z "$GAME" ] || [ ! -d "$GAME" ]; then status "error: 셀레스트 폴더를 못 찾음"; exit 0; fi
 echo "게임 폴더: $GAME"
 
+# ── 지난번 게임 실행에서 생긴 문제 찾기 (메모리 부족 / 충돌 / 의존 모드 없음) → lastrun.txt ──
+python3 - "$GAME" "$Q" <<'PY' || true
+import os, re, sys, glob
+game, q = sys.argv[1], sys.argv[2]
+logp = os.path.join(game, "log.txt")
+seen_p = os.path.join(q, ".lastrun-checked")
+try: mt = str(int(os.path.getmtime(logp)))
+except Exception: sys.exit()
+try:
+    if open(seen_p).read().strip() == mt: sys.exit()   # 이미 본 기록
+except Exception: pass
+t = open(logp, encoding="utf-8", errors="ignore").read()
+codes = []
+if re.search(r"OutOfMemory|out of memory", t, re.I): codes.append("oom")
+crash = [p for p in [os.path.join(game, "error_log.txt")] + glob.glob(os.path.join(game, "CrashLogs", "*"))
+         if os.path.exists(p) and os.path.getmtime(p) >= os.path.getmtime(logp) - 600]
+if crash or re.search(r"Unhandled exception|Fatal error|has crashed", t, re.I): codes.append("crash")
+if re.search(r"missing dependenc|dependenc[^\n]{0,80}(missing|not (found|loaded|installed))", t, re.I): codes.append("deps")
+out = os.path.join(q, "lastrun.txt")
+if codes:
+    open(out, "w").write("\n".join(codes) + "\n"); print("지난 실행 문제:", ", ".join(codes))
+elif os.path.exists(out): os.remove(out)
+open(seen_p, "w").write(mt)
+PY
+
 shopt -s nullglob
 PENDING=("$Q"/mods/*.zip)
 WANT_EVEREST=0

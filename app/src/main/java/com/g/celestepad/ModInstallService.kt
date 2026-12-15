@@ -88,14 +88,15 @@ class ModInstallService : Service() {
             while (true) {
                 val job = queue.poll() ?: break
                 if (!Perms.files(this)) {
-                    finalNote("모드 설치 실패", "모든 파일 접근 권한이 필요해요. 앱에서 허용해 주세요.", openMain())
+                    finalNote("모드 설치 실패", "모든 파일 접근 권한이 필요해요. 눌러서 해결 방법 보기", guidePi("error", "모든 파일 접근 권한이 필요해요"))
                     queue.clear(); break
                 }
                 if (job.watchOnly) { watchStatus(); continue }
 
                 currentKey = job.key
                 val ok = try { download(job) } catch (t: Throwable) {
-                    finalNote("모드 받기 실패", "오류: ${t.message ?: t.javaClass.simpleName}", openMain()); false
+                    val m = t.message ?: t.javaClass.simpleName
+                    finalNote("모드 받기 실패", "$m\n눌러서 해결 방법 보기", guidePi("error", m)); false
                 } finally { currentKey = null }
                 // 대기 중인 다운로드가 더 있으면 다 받은 다음 한 번만 게임을 켠다
                 if (queue.any { !it.watchOnly }) continue
@@ -129,7 +130,7 @@ class ModInstallService : Service() {
             val (name, list) = fetchList(job.modId!!)
             name?.let { title = it }
             if (list.isEmpty()) {
-                finalNote("$title 받기 실패", "받을 zip 파일을 못 찾았어요", openMain()); return false
+                finalNote("$title 받기 실패", "받을 zip 파일을 못 찾았어요 · 눌러서 해결 방법 보기", guidePi("error", "받을 zip 파일을 못 찾았어요")); return false
             }
             files = list
         }
@@ -145,7 +146,8 @@ class ModInstallService : Service() {
             if (err == null) okCount++ else fails.add(err)
         }
         if (fails.isNotEmpty()) {
-            finalNote("$title: ${fails.size}개 실패", fails.joinToString("\n"), openMain())
+            val m = fails.joinToString("\n")
+            finalNote("$title: ${fails.size}개 실패", "$m\n눌러서 해결 방법 보기", guidePi("error", m))
         }
         if (fails.isEmpty() && okCount > 0 && okCount == skippedInstalled) {
             finalNote("$title", "이미 설치돼 있어요 (같은 버전). 눌러서 설치된 모드 보기", openMods())
@@ -395,7 +397,8 @@ class ModInstallService : Service() {
                 if (seenAt == 0L) seenAt = now
                 when {
                     s == "done" -> {
-                        finalNote("모드 설치 완료!", "게임에서 '빠진 모드 설치'가 뜨면 눌러 주세요 · 눌러서 설치된 모드 보기", openMods()); return
+                        finalNote("모드 설치 완료!", "게임에서 '빠진 모드 설치'가 뜨면 눌러 주세요 · 눌러서 설치된 모드 보기", openMods())
+                        lastRunNote(); return
                     }
                     s.startsWith("error:") -> {
                         val msg = s.removePrefix("error:").trim()
@@ -433,6 +436,16 @@ class ModInstallService : Service() {
         nm.notify(ID_PROGRESS, builder(title, text, true, pi).build())
     }
 
+    /** 훅이 지난 게임 실행에서 문제(메모리 부족 등)를 찾았으면 따로 알려 준다 */
+    private fun lastRunNote() {
+        val c = ModTools.readLastRun().firstOrNull() ?: return
+        val t = Troubles.forLastRun(c) ?: return
+        val i = Intent(this, GuideActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra(GuideActivity.EXTRA_REASON, "topic").putExtra(GuideActivity.EXTRA_TOPIC, t.id)
+        val pi = PendingIntent.getActivity(this, 26, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        nm.notify(ID_LASTRUN, builder("지난번 게임에서 문제가 있었어요", "${Troubles.lastRunLabel(c)} · 눌러서 해결 방법 보기", false, pi).build())
+    }
+
     private fun finalNote(title: String, text: String, pi: PendingIntent) {
         nm.notify(ID_RESULT, builder(title, text, false, pi).build())
     }
@@ -466,6 +479,7 @@ class ModInstallService : Service() {
         private const val CHANNEL = "mods"
         private const val ID_PROGRESS = 40
         private const val ID_RESULT = 41
+        private const val ID_LASTRUN = 42
 
         @Suppress("DEPRECATION")
         val DIR: File get() = File(Environment.getExternalStorageDirectory(), "Download/CelestePad")

@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private lateinit var notice: TextView
     private lateinit var permCard: LinearLayout
     private lateinit var permOk: TextView
+    private lateinit var lastRunBox: LinearLayout
     private val permRows = HashMap<Perms.P, View>()
     private val gated = ArrayList<Gated>()
     private lateinit var toggleBtn: Button
@@ -166,7 +167,17 @@ class MainActivity : Activity() {
 
         TextView(this).apply { text = "셀레스트 패드"; textSize = 24f; setTypeface(typeface, Typeface.BOLD) }.also { root.addView(it) }
         buildPermCard()
-        button("설정 도우미 다시 보기") { startActivity(Intent(this, SetupActivity::class.java)) }
+        // 지난 게임 실행에서 찾은 문제 (메모리 부족 / 충돌 / 의존 모드 없음)
+        lastRunBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)); visibility = View.GONE
+            background = GradientDrawable().apply { setColor(Color.argb(60, 255, 120, 100)); cornerRadius = dp(10).toFloat() }
+        }
+        root.addView(lastRunBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(10)
+        })
+        val helpRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }.also { root.addView(it) }
+        button("문제 해결", helpRow) { ModTools.openTroubleIndex(this) }
+        button("설정 도우미 다시 보기", helpRow) { startActivity(Intent(this, SetupActivity::class.java)) }
 
         header("컨트롤러")
         toggleBtn = gatedButton("컨트롤러 켜기", Perms.CONTROLLER,
@@ -296,15 +307,26 @@ class MainActivity : Activity() {
             startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_RELOAD))
     }
 
-    private fun requestEverest() {
-        if (!ModInstallService.writeHook(this)) { toast("hook.sh 쓰기 실패"); return }
-        try {
-            ModInstallService.EVEREST_REQUEST.createNewFile()
-            ModInstallService.STATUS.delete()
-        } catch (t: Throwable) { toast("예약 파일 만들기 실패: $t"); return }
-        startForegroundService(Intent(this, ModInstallService::class.java).putExtra(ModInstallService.EXTRA_WATCH, true))
-        startActivity(Intent(this, LaunchActivity::class.java))
-        toast("게임을 켜면서 Everest를 설치해요 (알림에서 진행 상황 확인)")
+    private fun requestEverest() = ModTools.requestEverest(this)
+
+    private fun showLastRun(codes: List<String>) {
+        lastRunBox.removeAllViews()
+        lastRunBox.visibility = if (codes.isEmpty()) View.GONE else View.VISIBLE
+        if (codes.isEmpty()) return
+        lastRunBox.addView(TextView(this).apply {
+            text = "⚠ 지난번 게임에서 문제가 있었어요"; textSize = 15f; setTypeface(typeface, Typeface.BOLD)
+        })
+        for (c in codes) {
+            val t = Troubles.forLastRun(c) ?: continue
+            lastRunBox.addView(Button(this).apply {
+                text = "${Troubles.lastRunLabel(c)} → 해결 방법"; isAllCaps = false
+                setOnClickListener { ModTools.openTopic(this@MainActivity, t.id) }
+            })
+        }
+        lastRunBox.addView(Button(this).apply {
+            text = "확인했어요 (닫기)"; isAllCaps = false; alpha = 0.8f
+            setOnClickListener { ModTools.clearLastRun(); refresh() }
+        })
     }
 
     private fun toggle() {
@@ -340,6 +362,7 @@ class MainActivity : Activity() {
         }
 
         val files = Perms.files(this)
+        showLastRun(if (files) ModTools.readLastRun() else emptyList())
         val pending = if (files) "${ModInstallService.pendingCount()}개" else "-"
         modStatus.text = if (files) "대기 중인 모드: $pending" else "모든 파일 접근 권한이 있어야 모드 기능을 쓸 수 있어요"
     }

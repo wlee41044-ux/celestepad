@@ -42,6 +42,7 @@ class ModsActivity : Activity() {
     private lateinit var summary: TextView
     private lateinit var badge: TextView
     private lateinit var dirtyText: TextView
+    private lateinit var heavyWarn: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -106,6 +107,15 @@ class ModsActivity : Activity() {
             topMargin = dp(4); bottomMargin = dp(4)
         })
         pendingLine(pending)
+        // 켜진 모드가 많거나 지난 실행이 메모리 부족이었으면 경고 (누르면 해결 페이지)
+        heavyWarn = TextView(this).apply {
+            textSize = 14f; setTextColor(Color.BLACK); setPadding(dp(12), dp(8), dp(12), dp(8)); visibility = View.GONE
+            background = GradientDrawable().apply { setColor(Color.rgb(255, 170, 120)); cornerRadius = dp(10).toFloat() }
+            setOnClickListener { ModTools.openTopic(this@ModsActivity, "too_many_mods") }
+        }
+        root.addView(heavyWarn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(6); bottomMargin = dp(4)
+        })
 
         val quick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }.also { root.addView(it) }
         button("모두 켜기", quick) { setAll(true) }
@@ -252,6 +262,14 @@ class ModsActivity : Activity() {
         val on = mods.filter { state[it.file] == true }
         summary.text = "켜짐 ${on.size} / 전체 ${mods.size} · 켜진 모드 ${mb(on.sumOf { it.size })}"
         badge.visibility = if (pendingSet) View.VISIBLE else View.GONE
+        val bytes = on.sumOf { it.size }
+        val oom = ModTools.readLastRun().any { it.startsWith("oom") }
+        val heavy = bytes > HEAVY_BYTES || on.size > HEAVY_COUNT
+        heavyWarn.visibility = if (oom || heavy) View.VISIBLE else View.GONE
+        heavyWarn.text = when {
+            oom -> "⚠ 지난번 게임에서 메모리가 부족했어요. 안 하는 큰 모드를 꺼 주세요. (눌러서 해결 방법 보기)"
+            else -> "⚠ 켜진 모드가 많아요 (${mb(bytes)}). 게임이 안 켜지거나 튕기면 안 하는 모드를 꺼 주세요. (눌러서 해결 방법 보기)"
+        }
         if (::dirtyText.isInitialized) {
             val n = mods.count { saved[it.file] != state[it.file] }
             dirtyText.text = if (n > 0) "바꾼 것 ${n}개 · 아직 저장 안 됨" else "바꾼 것 없음"
@@ -289,4 +307,10 @@ class ModsActivity : Activity() {
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+
+    companion object {
+        // 이보다 많이 켜 두면 메모리 한도(약 1.5GB)에 가까워져서 경고
+        private const val HEAVY_BYTES = 1200L * 1024 * 1024
+        private const val HEAVY_COUNT = 60
+    }
 }

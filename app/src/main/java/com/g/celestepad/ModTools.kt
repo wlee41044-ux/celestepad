@@ -121,6 +121,46 @@ object ModTools {
         catch (t: Throwable) { Toast.makeText(c, "DroidDeck 열기 실패: $t", Toast.LENGTH_SHORT).show(); false }
     }
 
+    /** Everest 설치·업데이트 예약: 훅 쓰기 + everest.request + 감시 시작 + 게임 실행 */
+    fun requestEverest(a: Activity) {
+        if (!Perms.files(a)) { Toast.makeText(a, "모든 파일 접근 권한이 필요해요", Toast.LENGTH_SHORT).show(); return }
+        if (!ModInstallService.writeHook(a)) { Toast.makeText(a, "hook.sh 쓰기 실패", Toast.LENGTH_SHORT).show(); return }
+        try {
+            ModInstallService.EVEREST_REQUEST.createNewFile()
+            ModInstallService.STATUS.delete()
+        } catch (t: Throwable) { Toast.makeText(a, "예약 파일 만들기 실패: $t", Toast.LENGTH_SHORT).show(); return }
+        a.startForegroundService(Intent(a, ModInstallService::class.java).putExtra(ModInstallService.EXTRA_WATCH, true))
+        launchGame(a)
+        Toast.makeText(a, "게임을 켜면서 Everest를 설치해요 (알림에서 진행 상황 확인)", Toast.LENGTH_LONG).show()
+    }
+
+    /** 대기 중인(아직 게임에 안 들어간) 모드 zip과 받다 만 파일을 지운다 */
+    fun clearPending(): Int {
+        var n = 0
+        ModInstallService.MODS.listFiles()?.forEach { f ->
+            val l = f.name.lowercase()
+            if (f.isFile && (l.endsWith(".zip") || l.endsWith(".part") || l.endsWith(".broken")) && f.delete()) n++
+        }
+        return n
+    }
+
+    /** 훅이 지난 게임 실행 기록에서 찾은 문제 코드 (oom / crash / deps) */
+    val LASTRUN: File get() = File(ModInstallService.DIR, "lastrun.txt")
+    fun readLastRun(): List<String> = try {
+        LASTRUN.takeIf { it.exists() }?.readLines()?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+    } catch (_: Throwable) { emptyList() }
+    fun clearLastRun() { try { LASTRUN.delete() } catch (_: Throwable) {} }
+
+    /** 문제 해결 페이지 열기 */
+    fun openTopic(c: Context, id: String) {
+        c.startActivity(Intent(c, GuideActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(GuideActivity.EXTRA_REASON, "topic").putExtra(GuideActivity.EXTRA_TOPIC, id))
+    }
+    fun openTroubleIndex(c: Context) {
+        c.startActivity(Intent(c, GuideActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(GuideActivity.EXTRA_REASON, "index"))
+    }
+
     /** 홈 "셀레스트" 아이콘과 같은 방식으로 게임 실행 (컨트롤러 같이 켜기 설정 따름) */
     fun launchGame(c: Context) {
         c.startActivity(Intent(c, LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
