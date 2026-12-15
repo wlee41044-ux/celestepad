@@ -2,9 +2,6 @@ package com.g.celestepad
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
@@ -93,11 +90,7 @@ class MainActivity : Activity() {
         header("모드 자동 설치")
         modStatus = TextView(this).apply { setPadding(0, 0, 0, dp(4)) }.also { root.addView(it) }
         button("모든 파일 접근 권한 열기") { openAllFilesAccess() }
-        button("스팀 실행 옵션 복사") {
-            getSystemService(ClipboardManager::class.java)
-                .setPrimaryClip(ClipData.newPlainText("셀레스트 실행 옵션", ModInstallService.LAUNCH_OPTION))
-            toast("스팀 → 셀레스트 → 속성 → 실행 옵션에 붙여 넣으세요")
-        }
+        button("스팀 실행 옵션 복사") { ModTools.copyLaunchOption(this) }
         button("Everest 설치·업데이트 예약") { requestEverest() }
         val modRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }.also { root.addView(it) }
         button("훅 파일 다시 쓰기", modRow) {
@@ -105,7 +98,7 @@ class MainActivity : Activity() {
             toast(if (ModInstallService.writeHook(this)) "hook.sh를 다시 썼어요" else "hook.sh 쓰기 실패")
             refresh()
         }
-        button("설치 기록 보기", modRow) { showHookLog() }
+        button("설치 기록 보기", modRow) { ModTools.showLog(this) }
         note("GameBanana 모드 페이지에서 공유 → 셀레스트 패드, 또는 1-click install 버튼을 누르면 받아서 게임 실행까지 자동으로 해요. 처음 한 번만 위 실행 옵션을 스팀에 넣어 주세요.")
 
         header("홈 화면 \"셀레스트\" 아이콘")
@@ -235,23 +228,6 @@ class MainActivity : Activity() {
         startForegroundService(Intent(this, ModInstallService::class.java).putExtra(ModInstallService.EXTRA_WATCH, true))
         startActivity(Intent(this, LaunchActivity::class.java))
         toast("게임을 켜면서 Everest를 설치해요 (알림에서 진행 상황 확인)")
-    }
-
-    private fun showHookLog() {
-        if (!ModInstallService.hasAllFiles(this)) { toast("모든 파일 접근 권한이 필요해요"); return }
-        val f = ModInstallService.LOG
-        val text = try {
-            if (f.exists()) f.readLines().takeLast(80).joinToString("\n").ifBlank { "(비어 있음)" }
-            else "아직 기록이 없어요.\n스팀 실행 옵션을 넣고 게임을 한 번 실행하면 생겨요."
-        } catch (t: Throwable) { "읽기 실패: $t" }
-        val tv = TextView(this).apply {
-            this.text = text; textSize = 12f; typeface = Typeface.MONOSPACE
-            setTextIsSelectable(true); setPadding(dp(16), dp(8), dp(16), dp(8))
-        }
-        val sv = ScrollView(this).apply { addView(tv) }
-        AlertDialog.Builder(this).setTitle("설치 기록 (hook.log)").setView(sv)
-            .setPositiveButton("닫기", null).show()
-        sv.post { sv.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun requestShizuku() {

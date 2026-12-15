@@ -38,6 +38,9 @@ class ModInstallService : Service() {
     private lateinit var nm: NotificationManager
     private var lastNotify = 0L
     private var lastStartId = 0
+    // 감시 중에 "다시 실행"이 오면 새로 줄 세우지 않고 기다리는 시간을 처음부터 다시 잰다
+    @Volatile private var watching = false
+    @Volatile private var watchRestart = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -56,7 +59,8 @@ class ModInstallService : Service() {
         val modId = intent?.getStringExtra(EXTRA_MOD_ID)
         val url = intent?.getStringExtra(EXTRA_URL)
         val watch = intent?.getBooleanExtra(EXTRA_WATCH, false) == true
-        if (modId != null || url != null || watch) queue.add(Job(modId, url, watch))
+        if (watch && modId == null && url == null && watching) watchRestart = true
+        else if (modId != null || url != null || watch) queue.add(Job(modId, url, watch))
 
         synchronized(this) {
             lastStartId = startId
@@ -319,7 +323,6 @@ class ModInstallService : Service() {
     private fun launchAndWatch() {
         writeHook(this)
         STATUS.delete()
-        progress("모드 설치", "게임이 켜지기 전에 모드를 넣고 있어요", launchGamePi())
         try {
             startActivity(Intent(this, LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: Throwable) {}
@@ -327,28 +330,47 @@ class ModInstallService : Service() {
     }
 
     private fun watchStatus() {
-        val start = System.currentTimeMillis()
-        var seen = false
+        watching = true
+        try { watchLoop() } finally { watching = false; watchRestart = false }
+    }
+
+    private fun showWaiting() =
+        progress("게임이 켜지면 모드가 들어가요", "게임이 안 켜지면 이 알림을 눌러 주세요", guidePi("waiting"))
+
+    private fun watchLoop() {
+        showWaiting()
+        var start = System.currentTimeMillis()
+        var seenAt = 0L
         var last = ""
-        while (System.currentTimeMillis() - start < 20 * 60_000L) {
+        while (true) {
+            if (watchRestart) {
+                watchRestart = false
+                start = System.currentTimeMillis(); seenAt = 0L; last = ""
+                showWaiting()
+            }
+            val now = System.currentTimeMillis()
             val s = try { if (STATUS.exists()) STATUS.readText().trim() else null } catch (_: Throwable) { null }
             if (s != null) {
-                seen = true
+                if (seenAt == 0L) seenAt = now
                 when {
                     s == "done" -> {
                         finalNote("모드 설치 완료!", "게임에서 '빠진 모드 설치'가 뜨면 눌러 주세요", openMain()); return
                     }
                     s.startsWith("error:") -> {
-                        finalNote("모드 설치 오류", s.removePrefix("error:").trim() + "\n설정 화면에서 기록 보기", openMain()); return
+                        val msg = s.removePrefix("error:").trim()
+                        finalNote("모드 설치 오류", "$msg\n눌러서 해결 방법 보기", guidePi("error", msg)); return
                     }
-                    s != last && s.isNotEmpty() -> { last = s; progress("모드 설치", s, launchGamePi()) }
+                    s != last && s.isNotEmpty() -> { last = s; progress("모드 설치", s, openMain()) }
                 }
-            } else if (!seen && System.currentTimeMillis() - start > 30_000L) {
-                finalNote("모드가 아직 안 들어갔어요", "실행 옵션이 아직 설정 안 된 것 같아요. 눌러서 설정 보기", openMain()); return
+                if (now - seenAt > 20 * 60_000L) {
+                    finalNote("모드 설치 확인 시간 초과", "20분 동안 끝나지 않았어요. 눌러서 기록 보기", guidePi("error", "20분 동안 설치가 끝나지 않았어요 (마지막 상태: $last)"))
+                    return
+                }
+            } else if (seenAt == 0L && now - start > 5 * 60_000L) {
+                finalNote("게임이 아직 안 켜졌어요", "눌러서 해결 방법 보기", guidePi("timeout")); return
             }
             Thread.sleep(1000)
         }
-        finalNote("모드 설치 확인 시간 초과", "20분 동안 끝나지 않았어요. 설정 화면에서 기록 보기", openMain())
     }
 
     // ── 알림 ───────────────────────────────────────────────────
@@ -359,6 +381,7 @@ class ModInstallService : Service() {
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setOngoing(ongoing)
+            .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(pi ?: openMain())
 
@@ -370,17 +393,21 @@ class ModInstallService : Service() {
     }
 
     private fun finalNote(title: String, text: String, pi: PendingIntent) {
-        nm.notify(ID_RESULT, builder(title, text, false, pi).setAutoCancel(true).build())
+        nm.notify(ID_RESULT, builder(title, text, false, pi).build())
     }
 
     private fun openMain() = PendingIntent.getActivity(
         this, 20, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
 
-    private fun launchGamePi() = PendingIntent.getActivity(
-        this, 21, Intent(this, LaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-    )
+    private fun guidePi(reason: String, msg: String? = null): PendingIntent {
+        val i = Intent(this, GuideActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra(GuideActivity.EXTRA_REASON, reason)
+        msg?.let { i.putExtra(GuideActivity.EXTRA_MSG, it) }
+        val code = when (reason) { "waiting" -> 22; "timeout" -> 23; else -> 24 }
+        return PendingIntent.getActivity(this, code, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
 
     private fun toastMain(s: String) = android.os.Handler(mainLooper).post {
         android.widget.Toast.makeText(applicationContext, s, android.widget.Toast.LENGTH_SHORT).show()
@@ -400,10 +427,6 @@ class ModInstallService : Service() {
         val STATUS: File get() = File(DIR, "status.txt")
         val LOG: File get() = File(DIR, "hook.log")
         val EVEREST_REQUEST: File get() = File(DIR, "everest.request")
-
-        /** 스팀 → 셀레스트 → 속성 → 실행 옵션 */
-        const val LAUNCH_OPTION =
-            "DOTNET_EnableWriteXorExecute=0 DOTNET_GCHeapHardLimit=0x60000000 bash -c 'h=~/Storage/Download/CelestePad/hook.sh; [ -f \"\$h\" ] && bash \"\$h\"; exec \"\$@\"' _ %command%"
 
         fun hasAllFiles(c: Context): Boolean =
             if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()

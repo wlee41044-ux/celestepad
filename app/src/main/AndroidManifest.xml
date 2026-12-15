@@ -14,6 +14,14 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
+    <!-- 안내 화면의 'DroidDeck 열기': 링크를 여는 앱을 찾으려면 필요 (Android 11+) -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="droiddeck" />
+        </intent>
+    </queries>
+
     <application
         android:label="셀레스트 패드"
         android:icon="@drawable/ic_launcher"
@@ -70,6 +78,13 @@
                 <data android:scheme="everest" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".GuideActivity"
+            android:exported="false"
+            android:label="게임이 안 켜졌나요?"
+            android:taskAffinity="com.g.celestepad.guide"
+            android:excludeFromRecents="true" />
 
         <service
             android:name=".ModInstallService"
