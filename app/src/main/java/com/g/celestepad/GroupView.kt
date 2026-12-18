@@ -65,6 +65,8 @@ class GroupView(
     /** 한 번 누를 때 실제로 누르고 있는 키 (점프 시간 제한으로 먼저 뗄 수 있음) */
     private class Press(val codes: MutableList<Int>, val dash: Boolean, val src: String, val muted: Set<String>) {
         var muting = muted.isNotEmpty()   // 아직 무시 중인지 (무시 시간이 끝나면 false)
+        var alive = true                  // 손가락을 떼면 false (잠금 뒤 늦게 누르려던 키는 안 누름)
+        var pressed = false               // 자기 키를 실제로 눌렀는지
     }
 
     private fun unmute(p: Press) { if (p.muting) { p.muting = false; Injector.mute(p.muted, -1) } }
@@ -171,7 +173,8 @@ class GroupView(
     private fun dashCodes() = setOf(Prefs.actionKey("dash"), Prefs.actionKey("crouchdash"))
 
     private fun releasePress(p: Press) {
-        for (c in p.codes.asReversed()) Injector.release(c, p.src)
+        p.alive = false
+        if (p.pressed) for (c in p.codes.asReversed()) Injector.release(c, p.src)
         p.codes.clear()
         if (p.dash) svc.dashChanged(-1)
         unmute(p)
@@ -183,20 +186,29 @@ class GroupView(
         if (it.e.overrideDir) Injector.setSuppress(owner, allDirCodes - codes.toSet())
         // 누르는 동안 고른 버튼·조이스틱의 입력을 무시 (자기 키를 누르기 전에)
         val mutedIds = svc.resolveIgnore(it.e)
-        Injector.mute(mutedIds, +1)
+        val lockWait = Injector.mute(mutedIds, +1)
         val isDash = codes.any { c -> c in dashCodes() }
         // 대시 판정 범위로 조이스틱 방향을 먼저 바꿔 놓고 대시 키를 누른다
         if (isDash) svc.dashChanged(+1)
         val p = Press(codes.toMutableList(), isDash, it.e.id, mutedIds)
         held[owner] = p
         // 무시 시간이 정해져 있으면 그 뒤에 풀어 준다. 무시당한 조이스틱을 아직 누르고 있으면 그 방향이 바로 다시 들어간다
-        if (p.muting && it.e.ignoreMs > 0) postDelayed({ unmute(p) }, it.e.ignoreMs.toLong())
-        for (c in codes) Injector.press(c, it.e.id)
-        // 점프 최대 누름 시간: 손가락을 계속 대고 있어도 점프 키는 이 시간 뒤에 뗀다
-        val jump = Prefs.actionKey("jump")
-        if (it.e.jumpHoldMs > 0 && jump in codes) {
-            postDelayed({ if (p.codes.remove(jump)) Injector.release(jump, p.src) }, it.e.jumpHoldMs.toLong())
+        // 잠금으로 뗀 키가 있으면: 그 키가 게임에 떼진 걸로 먼저 들어가게 잠깐 기다렸다가 자기 키를 누른다 (중립 점프)
+        val lead = if (lockWait >= 0) lockWait + Prefs.lockLeadMs else 0L
+        // 무시 시간은 자기 키를 누른 때부터 센다
+        if (p.muting && it.e.ignoreMs > 0) postDelayed({ unmute(p) }, lead + it.e.ignoreMs.toLong())
+        val item = it
+        val pressNow = Runnable {
+            if (!p.alive) return@Runnable
+            p.pressed = true
+            for (c in codes) Injector.press(c, item.e.id)
+            // 점프 최대 누름 시간: 손가락을 계속 대고 있어도 점프 키는 이 시간 뒤에 뗀다
+            val jump = Prefs.actionKey("jump")
+            if (item.e.jumpHoldMs > 0 && jump in codes) {
+                postDelayed({ if (p.codes.remove(jump)) Injector.release(jump, p.src) }, item.e.jumpHoldMs.toLong())
+            }
         }
+        if (lead > 0) postDelayed(pressNow, lead) else pressNow.run()
     }
 
     private fun up(owner: Any, it: Item) {

@@ -264,6 +264,7 @@ class MainActivity : Activity() {
         check("버튼 사이 손가락 미끄러뜨리기 (같은 묶음 안)", Prefs.slide) { Prefs.slide = it }
         check("크기 제한 해제 (버튼 크기를 숫자로 자유롭게 입력)", Prefs.unlimitedSize) { Prefs.unlimitedSize = it }
         seek("키 최소 입력 시간 (연타가 씹히면 올리기)", 0, 100, Prefs.minPressMs, "ms") { Prefs.minPressMs = it }
+        seek("키 잠금 후 입력까지 (중립 점프가 방향 섞이면 올리기)", 0, 100, Prefs.lockLeadMs, "ms") { Prefs.lockLeadMs = it }
 
         header("사용법")
         TextView(this).apply {

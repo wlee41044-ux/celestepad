@@ -68,6 +68,10 @@ object Prefs {
         get() = sp.getBoolean("slide", true)
         set(v) { sp.edit().putBoolean("slide", v).apply() }
     // 키를 누른 상태/뗀 상태를 최소 이만큼 유지 (너무 빠른 연타가 게임에서 씹히지 않게)
+    // 키 잠금(무시)으로 방향을 뗀 뒤 자기 키를 누르기까지 기다리는 시간. 게임이 방향이 떼진 걸 먼저 보게 (중립 점프)
+    var lockLeadMs: Int
+        get() = sp.getInt("lockLeadMs", 20)
+        set(v) { sp.edit().putInt("lockLeadMs", v).apply() }
     var minPressMs: Int
         get() = sp.getInt("minPressMs", 35)
         set(v) { sp.edit().putInt("minPressMs", v).apply() }

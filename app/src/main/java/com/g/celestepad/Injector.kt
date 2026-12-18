@@ -78,13 +78,26 @@ object Injector {
     }
 
     /** ids 버튼들의 입력을 무시(+1)하거나 되살린다(-1). 그 버튼이 누르고 있던 키도 바로 떼졌다가 다시 눌린다 */
-    fun mute(ids: Collection<String>, delta: Int) {
-        if (ids.isEmpty()) return
+    /**
+     * 잠금으로 실제로 떼야 하는 키가 있었으면, 그 키들이 모두 떼질 때까지 남은 ms (바로 뗐으면 0).
+     * 떼야 할 키가 없었으면 -1.
+     */
+    fun mute(ids: Collection<String>, delta: Int): Long {
+        if (ids.isEmpty()) return -1
+        val before = phys.toSet()
         for (id in ids) {
             val n = (muted[id] ?: 0) + delta
             if (n <= 0) muted.remove(id) else muted[id] = n
         }
         for (c in (counts.keys + phys).toList()) sync(c)
+        var wait = -1L
+        val now = SystemClock.uptimeMillis()
+        for (c in before) if (!wanted(c)) {
+            // 아직 눌린 채면 최소 입력 시간 때문에 미뤄진 것: 남은 시간만큼
+            val left = if (c in phys) (minPressMs - (now - (lastFlip[c] ?: 0L))).coerceAtLeast(0) else 0L
+            wait = maxOf(wait, left)
+        }
+        return wait
     }
 
     /** owner가 누르는 동안 codes를 막는다. null이면 해제 */
